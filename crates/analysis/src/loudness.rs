@@ -175,6 +175,7 @@ fn range_from_sub(sub: &[f64]) -> Option<f32> {
 
 const TP_TAPS: usize = 12; // taps per phase
 const TP_PHASES: usize = 3; // interpolated phases (1/4, 2/4, 3/4)
+const TP_BLOCK: usize = 1 << 14; // samples examined at a time
 
 fn tp_kernel() -> ([[f32; TP_TAPS]; TP_PHASES], f32) {
     let mut h = [[0.0f32; TP_TAPS]; TP_PHASES];
@@ -197,23 +198,31 @@ fn tp_kernel() -> ([[f32; TP_TAPS]; TP_PHASES], f32) {
 
 /// Linear true peak (4x oversampled) of one interleaved channel.
 fn channel_true_peak(stereo: &[f32], ch: usize, kernel: &[[f32; TP_TAPS]; TP_PHASES], bound: f32) -> f32 {
-    let x: Vec<f32> = stereo.iter().skip(ch).step_by(2).copied().collect();
-    let mut peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-    if x.len() < TP_TAPS {
-        return peak;
-    }
-    // Output between x[n] and x[n+1] uses x[n-5..=n+6].
-    for w in x.windows(TP_TAPS) {
-        let local = w.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-        if local * bound <= peak {
-            continue;
+    let samples = || stereo.iter().skip(ch).step_by(2).copied();
+    let mut peak = samples().fold(0.0f32, |m, v| m.max(v.abs()));
+    // Block by block, each starting with the end of the one before, so that a long track is not
+    // copied whole.
+    let mut rest = samples();
+    let mut x: Vec<f32> = Vec::with_capacity(TP_BLOCK + TP_TAPS);
+    loop {
+        x.drain(..x.len().saturating_sub(TP_TAPS - 1));
+        let kept = x.len();
+        x.extend(rest.by_ref().take(TP_BLOCK));
+        if x.len() == kept {
+            return peak;
         }
-        for taps in kernel {
-            let y: f32 = taps.iter().zip(w).map(|(a, b)| a * b).sum();
-            peak = peak.max(y.abs());
+        // Output between x[n] and x[n+1] uses x[n-5..=n+6].
+        for w in x.windows(TP_TAPS) {
+            let local = w.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            if local * bound <= peak {
+                continue;
+            }
+            for taps in kernel {
+                let y: f32 = taps.iter().zip(w).map(|(a, b)| a * b).sum();
+                peak = peak.max(y.abs());
+            }
         }
     }
-    peak
 }
 
 /// True peak in dBTP of interleaved stereo audio (`None` for digital silence).
@@ -365,6 +374,23 @@ mod tests {
         two.extend(sine(sr, 60.0, 997.0, 0.2 * db(-8.0), 0.2 * db(-8.0)));
         let r = analyze(&two, sr).range_lu.unwrap();
         assert!((r - 8.0).abs() < 0.5, "{r}");
+    }
+
+    #[test]
+    fn true_peak_is_the_same_wherever_the_peak_falls() {
+        // Two samples whose peak lies between them, in silence, around the end of a block.
+        let peak_at = |frame: usize| {
+            let mut v = vec![0.0f32; (TP_BLOCK * 2 + 100) * 2];
+            for f in [frame, frame + 1] {
+                v[f * 2] = 0.7;
+            }
+            true_peak_dbtp(&v).unwrap()
+        };
+        let middle = peak_at(TP_BLOCK / 2);
+        assert!(middle > 20.0 * 0.7f32.log10());
+        for frame in TP_BLOCK - TP_TAPS..=TP_BLOCK + TP_TAPS {
+            assert_eq!(peak_at(frame), middle, "at frame {frame}");
+        }
     }
 
     #[test]
