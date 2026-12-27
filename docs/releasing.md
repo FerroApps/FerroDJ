@@ -1,7 +1,8 @@
 # Releasing DjCraft
 
 > Current flow: every merge into `main` is tagged `vX.Y.Z` by `.github/workflows/version.yml`, and
-> `.github/workflows/release.yml` builds the Linux x86_64 tarball for that tag. The signed
+> `.github/workflows/release.yml` builds the Linux x86_64 tarball and the Windows x64/arm64 MSI and
+> portable zip (`packaging/windows/package.ps1`) for that tag. The signed
 > multi-platform pipeline described below (shared workflow, `release` branch) was replaced by it and
 > remains in the git history.
 
