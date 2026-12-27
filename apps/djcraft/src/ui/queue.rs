@@ -1,15 +1,22 @@
-//! The Queue tab: automix controls and the ordered prepare list.
+//! The automix panel, beside the library: the automix switch, its playlist (the queue: tracks come
+//! from the library by drag and drop, menu or Ctrl+Enter) and the transition options.
 
 use super::{fmt_time_short, theme};
-use crate::app::{deck_letter, DjCraftApp};
+use crate::app::DjCraftApp;
 use crate::automix::{LengthUnit, Refill, RefillSource, StartMode, TransitionStyle};
-use djcraft_i18n::{msg, tr, trf, trn, trnf};
+use djcraft_i18n::{msg, tr, trf, trnf};
 use egui::{RichText, Sense};
 use serde_json::json;
 
 /// Drag payload for reordering queue rows (index in the queue).
 #[derive(Clone, Copy)]
 pub struct QueueDrag(pub usize);
+
+/// What was just dropped on `resp`, if it is a `T`. (egui's own call takes the payload whatever its
+/// type, so asking for one type first would lose the other.)
+fn dropped<T: std::any::Any + Send + Sync>(resp: &egui::Response) -> Option<std::sync::Arc<T>> {
+    egui::DragAndDrop::has_payload_of_type::<T>(&resp.ctx).then(|| resp.dnd_release_payload::<T>()).flatten()
+}
 
 const LENGTHS: [(LengthUnit, f64); 7] = [
     (LengthUnit::Beats, 4.0),
@@ -51,39 +58,11 @@ fn length_label(unit: LengthUnit, v: f64) -> String {
     }
 }
 
-/// Dropping a library track on the Queue tab appends it.
-pub fn tab_drop(app: &mut DjCraftApp, r: &egui::Response) {
-    if let Some(id) = r.dnd_release_payload::<i64>() {
-        app.run("queue.add", json!({"track_id": *id}));
-    }
-}
-
-/// Left column while the Queue tab is selected.
-pub fn sidebar(app: &mut DjCraftApp, ui: &mut egui::Ui) {
-    ui.label(trn(app.queue.rows.len() as u64, "{n} track queued", "{n} tracks queued"));
-    ui.label(
-        RichText::new(trf!("Total {time}", time = fmt_time_short(app.queue.total_secs())))
-            .small()
-            .color(theme::tokens().dim),
-    );
-    ui.add_space(theme::tokens().space_md);
-    ui.label(
-        RichText::new(
-            tr("Right-click a track: Add to queue / Play next.\nCtrl+Enter queues the selected track.\nDrag tracks from the Playlists tab onto the Queue tab."),
-        )
-        .small()
-        .color(theme::tokens().dim),
-    );
-}
-
-fn automix_strip(app: &mut DjCraftApp, ui: &mut egui::Ui) {
+/// How transitions are made and what happens when the playlist runs out.
+fn options(app: &mut DjCraftApp, ui: &mut egui::Ui) {
     let mut cfg = app.config.automix;
     let before = cfg;
     ui.horizontal_wrapped(|ui| {
-        let label = if cfg.enabled { tr("● Automix ON") } else { tr("○ Automix off") };
-        if ui.selectable_label(cfg.enabled, RichText::new(label).strong()).clicked() {
-            cfg.enabled = !cfg.enabled;
-        }
         let style = egui::ComboBox::from_id_salt("am_style")
             .selected_text(tr(cfg.style.label()))
             .width(theme::tokens().field_sm + theme::tokens().space_lg)
@@ -165,7 +144,11 @@ fn automix_strip(app: &mut DjCraftApp, ui: &mut egui::Ui) {
                     tr("Pick matching tracks (key, tempo, energy, not played lately)"),
                 );
             });
-        super::a11y::combo(&refill.response, tr("When the queue is empty"), refill_label(before.refill));
+        super::a11y::combo(
+            &refill.response,
+            tr("When the automix playlist is empty"),
+            refill_label(before.refill),
+        );
         if cfg.refill != Refill::Off {
             let source = egui::ComboBox::from_id_salt("am_source")
                 .selected_text(source_label(cfg.source))
@@ -177,36 +160,79 @@ fn automix_strip(app: &mut DjCraftApp, ui: &mut egui::Ui) {
                 });
             super::a11y::combo(&source.response, tr("Refill source"), source_label(before.source));
         }
+    });
+    super::dispatch::set_changed(app, "automix", &before, &cfg);
+}
+
+/// The switch, skip and clear, always in view.
+fn controls(app: &mut DjCraftApp, ui: &mut egui::Ui) {
+    let on = app.config.automix.enabled;
+    ui.horizontal(|ui| {
+        let label = if on { tr("● Automix ON") } else { tr("○ Automix off") };
+        let r = ui
+            .selectable_label(on, RichText::new(label).strong())
+            .on_hover_text(tr("Mix the automix playlist on decks A and B"));
+        app.view.a11y.region_entry(super::a11y::Region::Automix, r.id);
+        if r.clicked() {
+            app.run("automix.toggle", json!({"on": !on}));
+        }
         if ui
-            .add_enabled(cfg.enabled, egui::Button::new(tr("⏭ Skip now")))
+            .add_enabled(on, egui::Button::new(tr("⏭ Skip now")))
             .on_hover_text(tr("Start the transition to the next track right away"))
             .clicked()
         {
             app.run("automix.skip", json!({}));
         }
+        let clear = ui.add_enabled(!app.queue.rows.is_empty(), egui::Button::new(tr("Clear")));
+        super::a11y::button(&clear, tr("Clear the automix playlist"));
+        if clear.clicked() {
+            app.run("queue.clear", json!({}));
+        }
     });
-    if cfg.enabled != before.enabled {
-        app.run("automix.toggle", json!({"on": cfg.enabled}));
-        cfg.enabled = before.enabled;
-    }
-    super::dispatch::set_changed(app, "automix", &before, &cfg);
     let status = msg(&app.automix_status());
-    ui.label(RichText::new(status).small().color(if app.config.automix.enabled {
-        theme::tokens().automix_active
-    } else {
-        theme::tokens().dim
-    }));
-    // Why: sync decisions, mix points, refill (rule 15).
-    for line in app.automix_details() {
-        ui.label(RichText::new(msg(&line)).small().color(theme::tokens().dim));
-    }
+    let color = if on { theme::tokens().automix_active } else { theme::tokens().dim };
+    ui.add(egui::Label::new(RichText::new(status).small().color(color)).truncate());
 }
 
-/// Right pane while the Queue tab is selected.
+/// "Automix this list": the tracks the library shows, in order or shuffled.
+fn from_library(app: &mut DjCraftApp, ui: &mut egui::Ui) {
+    let view = !app.browser.rows.is_empty();
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add_enabled(view, egui::Button::new(tr("▶ Automix the list in view")))
+            .on_hover_text(tr("Replace the automix playlist with the tracks the library shows and start"))
+            .clicked()
+        {
+            app.run("automix.start_list", json!({}));
+        }
+        if ui
+            .add_enabled(view, egui::Button::new(tr("🔀 Shuffle and automix")))
+            .on_hover_text(tr(
+                "Replace the automix playlist with the tracks the library shows, shuffled, and start",
+            ))
+            .clicked()
+        {
+            app.run("automix.start_list", json!({"shuffle": true}));
+        }
+    });
+}
+
+/// The panel. A library track dropped anywhere on it joins the playlist: before the row it is
+/// dropped on, else at the end.
 pub fn panel(app: &mut DjCraftApp, ui: &mut egui::Ui) {
-    automix_strip(app, ui);
-    ui.separator();
-    ui.horizontal(|ui| {
+    let t = theme::tokens();
+    let area = ui.max_rect();
+    let over = ui.interact(area, ui.id().with("automix-drop"), Sense::hover());
+    controls(app, ui);
+    let out = egui::ScrollArea::vertical().id_salt("queue_rows").auto_shrink([false, false]).show(ui, |ui| {
+        // Why: sync decisions, mix points, refill (rule 15).
+        for line in app.automix_details() {
+            ui.label(RichText::new(msg(&line)).small().color(t.dim));
+        }
+        egui::CollapsingHeader::new(tr("Transition options")).id_salt("automix_options").show(ui, |ui| {
+            options(app, ui);
+        });
+        from_library(app, ui);
         ui.label(
             RichText::new(trnf!(
                 app.queue.rows.len(),
@@ -215,194 +241,186 @@ pub fn panel(app: &mut DjCraftApp, ui: &mut egui::Ui) {
                 time = fmt_time_short(app.queue.total_secs())
             ))
             .small()
-            .color(theme::tokens().dim),
+            .color(t.dim),
         );
-        let has = !app.queue.rows.is_empty();
-        for d in 0..2 {
-            if ui
-                .add_enabled(
-                    has,
-                    egui::Button::new(trf!("Load next to deck {deck}", deck = deck_letter(d))).small(),
-                )
-                .clicked()
-            {
-                app.run("queue.load", json!({"index": 1, "deck": d + 1}));
-            }
-        }
-        if ui.add_enabled(has, egui::Button::new(tr("Clear")).small()).clicked() {
-            app.run("queue.clear", json!({}));
-        }
-        // Automix this list: the tracks the browser shows, in order or shuffled.
-        let view = !app.browser.rows.is_empty();
-        if ui
-            .add_enabled(view, egui::Button::new(tr("▶ Automix the list in view")).small())
-            .on_hover_text(tr("Replace the queue with the tracks the library shows and start automix"))
-            .clicked()
-        {
-            app.run("automix.start_list", json!({}));
-        }
-        if ui
-            .add_enabled(view, egui::Button::new(tr("🔀 Shuffle and automix")).small())
-            .on_hover_text(tr(
-                "Replace the queue with the tracks the library shows, shuffled, and start automix",
-            ))
-            .clicked()
-        {
-            app.run("automix.start_list", json!({"shuffle": true}));
-        }
+        playlist(app, ui);
     });
+    super::a11y::scroll_area(ui.ctx(), &out, tr("Automix playlist"));
+    if over.dnd_hover_payload::<i64>().is_some() {
+        ui.painter().rect_stroke(
+            area,
+            egui::CornerRadius::same(t.radius_md),
+            egui::Stroke::new(t.stroke_medium, t.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    // The rows took theirs already.
+    if let Some(id) = dropped::<i64>(&over) {
+        app.run("queue.add", json!({"track_id": *id}));
+    }
+}
 
-    let row_h = 22.0;
+/// The playlist's rows: two lines each (title; artist, tempo, key, time) and their buttons.
+fn playlist(app: &mut DjCraftApp, ui: &mut egui::Ui) {
+    let t = theme::tokens();
+    let row_h = 1.5 * t.list_row;
     let rows = app.queue.rows.clone();
-    let avail = ui.available_width();
-    let btn_w = 5.0 * 24.0;
-    let fixed = 28.0 + 60.0 + 50.0 + 50.0 + btn_w + 8.0 * 7.0;
-    let flex = ((avail - fixed) / 2.0).max(80.0);
-    let widths = [28.0, flex, flex, 60.0, 50.0, 50.0];
+    let btn = t.list_row;
     let mut remove: Option<usize> = None;
     let mut mv: Option<(usize, usize)> = None;
     let mut load: Option<(usize, usize)> = None;
     let mut insert: Option<(usize, i64)> = None;
-    let mut append: Option<i64> = None;
     let n = rows.len();
 
-    egui::ScrollArea::vertical().id_salt("queue_rows").auto_shrink([false, false]).show(ui, |ui| {
-        if rows.is_empty() {
-            ui.add_space(2.0 * theme::tokens().space_sm);
-            ui.label(
-                RichText::new(tr("The queue is empty. Right-click a track and choose \"Add to queue\", or press Ctrl+Enter."))
-                    .color(theme::tokens().dim),
+    for (i, row) in rows.iter().enumerate() {
+        let (rect, resp) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::click_and_drag());
+        let painter = ui.painter();
+        painter.rect_filled(rect, egui::CornerRadius::ZERO, if i % 2 == 0 { t.striped } else { t.panel });
+        if i == 0 {
+            // What plays next.
+            painter.rect_filled(
+                egui::Rect::from_min_size(rect.min, egui::vec2(t.space_tight, row_h)),
+                egui::CornerRadius::ZERO,
+                t.accent,
             );
         }
-        for (i, row) in rows.iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::click_and_drag());
-            let bg = if i % 2 == 0 { theme::tokens().striped } else { theme::tokens().panel };
-            let painter = ui.painter();
-            painter.rect_filled(rect, egui::CornerRadius::ZERO, bg);
-            if i == 0 {
-                painter.rect_filled(
-                    egui::Rect::from_min_size(rect.min, egui::vec2(theme::tokens().space_tight, row_h)),
-                    egui::CornerRadius::ZERO,
-                    theme::tokens().accent,
-                );
-            }
-            let cells = [
-                (format!("{}", i + 1), theme::tokens().dim),
-                (row.title.clone(), theme::tokens().text),
-                (row.artist.clone(), theme::tokens().dim),
-                (row.bpm.map(|b| format!("{b:.1}")).unwrap_or_else(|| "–".into()), theme::tokens().text),
-                (row.camelot(), theme::tokens().text),
-                (fmt_time_short(row.duration_secs), theme::tokens().dim),
-            ];
-            let mut x = rect.left() + 6.0;
-            for (c, (text, color)) in cells.iter().enumerate() {
-                let clip = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(widths[c], row_h));
-                painter.with_clip_rect(clip).text(
-                    egui::pos2(x, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    text,
-                    theme::font(theme::tokens().font_list),
-                    *color,
-                );
-                x += widths[c] + 8.0;
-            }
-            // Row buttons on the right.
-            let bx = rect.right() - btn_w - 4.0;
-            let mut b = 0.0;
-            // Accessibility: each row is a table row with its cells; its buttons say which track.
-            let columns = [tr("Position"), tr("Title"), tr("Artist"), tr("BPM"), tr("Key"), tr("Time")];
-            let mut cx = rect.left() + 6.0;
-            let cell_nodes: Vec<(String, String, egui::Rect)> = cells
-                .iter()
-                .enumerate()
-                .map(|(c, (text, _))| {
-                    let r = egui::Rect::from_min_size(egui::pos2(cx, rect.top()), egui::vec2(widths[c], row_h));
-                    cx += widths[c] + 8.0;
-                    (columns[c].to_string(), text.clone(), r)
-                })
-                .collect();
-            let row_name = trf!("{n}. {title}, {artist}", n = i + 1, title = row.title, artist = row.artist);
-            super::a11y::table::row(&resp, i, false, &row_name, &cell_nodes);
-            super::a11y::describe(&resp, tr("Enter: load to the focused deck · Shift+F10: menu"));
-            if resp.has_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter)) {
-                load = Some((i, app.focused_deck.min(1)));
-            }
-            let mut button = |ui: &mut egui::Ui, label: &str, tip: &str, enabled: bool| -> bool {
-                let r = egui::Rect::from_min_size(egui::pos2(bx + b, rect.top() + 1.0), egui::vec2(theme::tokens().control_height, row_h - theme::tokens().space_xs));
-                b += 24.0;
-                let resp = ui.put(r, egui::Button::new(RichText::new(label).small()).small().frame(false).sense(if enabled { Sense::click() } else { Sense::hover() }));
-                super::a11y::button(&resp, &trf!("{action}: {title}", action = tip, title = row.title));
-                resp.on_hover_text(tip).clicked() && enabled
-            };
-            if button(ui, "↑", tr("Move up"), i > 0) {
-                mv = Some((i, i - 1));
-            }
-            if button(ui, "↓", tr("Move down"), i + 1 < n) {
-                mv = Some((i, i + 1));
-            }
-            if button(ui, "A", tr("Load to deck A and remove from the queue"), true) {
-                load = Some((i, 0));
-            }
-            if button(ui, "B", tr("Load to deck B and remove from the queue"), true) {
-                load = Some((i, 1));
-            }
-            if button(ui, "×", tr("Remove from the queue"), true) {
-                remove = Some(i);
-            }
+        let bpm = row.bpm.map(|b| format!("{b:.1}")).unwrap_or_else(|| "–".into());
+        let time = fmt_time_short(row.duration_secs);
+        let position = format!("{}", i + 1);
+        let buttons_x = rect.right() - 3.0 * btn - t.space_sm;
+        let text_x = rect.left() + t.space_md + t.col_xs;
+        let (line1, line2) = (rect.top() + 0.3 * row_h, rect.top() + 0.72 * row_h);
+        painter.text(
+            egui::pos2(rect.left() + t.space_md, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            &position,
+            theme::font(t.font_list),
+            t.dim,
+        );
+        // Tempo, key and time stay whole at the right of the second line; the texts give way.
+        let facts = painter.text(
+            egui::pos2(buttons_x - t.space_md, line2),
+            egui::Align2::RIGHT_CENTER,
+            format!("{bpm}  {}  {time}", row.camelot()),
+            theme::font(t.font_small),
+            t.text,
+        );
+        let clip = |right: f32| {
+            egui::Rect::from_min_max(
+                egui::pos2(text_x, rect.top()),
+                egui::pos2(right.max(text_x), rect.bottom()),
+            )
+            .intersect(ui.clip_rect())
+        };
+        painter.with_clip_rect(clip(buttons_x - t.space_md)).text(
+            egui::pos2(text_x, line1),
+            egui::Align2::LEFT_CENTER,
+            &row.title,
+            theme::font(t.font_list),
+            t.text,
+        );
+        painter.with_clip_rect(clip(facts.left() - t.space_md)).text(
+            egui::pos2(text_x, line2),
+            egui::Align2::LEFT_CENTER,
+            &row.artist,
+            theme::font(t.font_small),
+            t.dim,
+        );
+        // Accessibility: each row is a table row with its cells; its buttons say which track.
+        let cell = |l: f32, r: f32, y0: f32, y1: f32| {
+            egui::Rect::from_min_max(egui::pos2(l, y0), egui::pos2(r.max(l), y1))
+        };
+        let mid = rect.center().y;
+        let cells: Vec<(String, String, egui::Rect)> = [
+            (tr("Position"), position, cell(rect.left(), text_x, rect.top(), rect.bottom())),
+            (tr("Title"), row.title.clone(), cell(text_x, buttons_x, rect.top(), mid)),
+            (tr("Artist"), row.artist.clone(), cell(text_x, facts.left(), mid, rect.bottom())),
+            (tr("BPM"), bpm, facts),
+            (tr("Key"), row.camelot(), facts),
+            (tr("Time"), time, facts),
+        ]
+        .into_iter()
+        .map(|(column, value, r)| (column.to_string(), value, r))
+        .collect();
+        let row_name = trf!("{n}. {title}, {artist}", n = i + 1, title = row.title, artist = row.artist);
+        super::a11y::table::row(&resp, i, false, &row_name, &cells);
+        super::a11y::describe(&resp, tr("Enter: load to the focused deck · Shift+F10: menu"));
+        if resp.has_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter)) {
+            load = Some((i, app.focused_deck.min(1)));
+        }
+        let mut b = 0.0;
+        let mut button = |ui: &mut egui::Ui, label: &str, tip: &str, enabled: bool| -> bool {
+            let at = egui::pos2(buttons_x + b, rect.center().y - btn / 2.0);
+            b += btn;
+            let r = egui::Rect::from_min_size(at, egui::vec2(btn, btn));
+            let sense = if enabled { Sense::click() } else { Sense::hover() };
+            let resp =
+                ui.put(r, egui::Button::new(RichText::new(label).small()).small().frame(false).sense(sense));
+            super::a11y::button(&resp, &trf!("{action}: {title}", action = tip, title = row.title));
+            resp.on_hover_text(tip).clicked() && enabled
+        };
+        if button(ui, "↑", tr("Move up"), i > 0) {
+            mv = Some((i, i - 1));
+        }
+        if button(ui, "↓", tr("Move down"), i + 1 < n) {
+            mv = Some((i, i + 1));
+        }
+        if button(ui, "×", tr("Remove from the automix playlist"), true) {
+            remove = Some(i);
+        }
 
-            resp.dnd_set_drag_payload(QueueDrag(i));
-            if resp.double_clicked() {
-                load = Some((i, app.focused_deck.min(1)));
-            }
-            if resp.dnd_hover_payload::<QueueDrag>().is_some() || resp.dnd_hover_payload::<i64>().is_some() {
-                ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(theme::tokens().stroke_medium, theme::tokens().accent));
-            }
-            if let Some(from) = resp.dnd_release_payload::<QueueDrag>() {
-                mv = Some((from.0, i));
-            } else if let Some(id) = resp.dnd_release_payload::<i64>() {
-                insert = Some((i, *id));
-            }
-            super::a11y::context_menu(ui, &resp, &mut |ui| {
-                if ui.button(tr("Load to deck A")).clicked() {
-                    load = Some((i, 0));
-                    ui.close_menu();
-                }
-                if ui.button(tr("Load to deck B")).clicked() {
-                    load = Some((i, 1));
-                    ui.close_menu();
-                }
-                if ui.button(tr("Move to front")).clicked() {
-                    mv = Some((i, 0));
-                    ui.close_menu();
-                }
-                if ui.button(tr("Remove")).clicked() {
-                    remove = Some(i);
-                    ui.close_menu();
-                }
-            });
+        resp.dnd_set_drag_payload(QueueDrag(i));
+        if resp.double_clicked() {
+            load = Some((i, app.focused_deck.min(1)));
         }
-        // Drop zone below the list.
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), Sense::hover());
-        let active = resp.dnd_hover_payload::<QueueDrag>().is_some() || resp.dnd_hover_payload::<i64>().is_some();
-        ui.painter().rect_stroke(
-            rect.shrink(2.0),
-            egui::CornerRadius::same(theme::tokens().radius_md),
-            egui::Stroke::new(1.0_f32, if active { theme::tokens().accent } else { theme::tokens().border }),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            tr("Drop tracks here to add at the end"),
-            theme::font(theme::tokens().font_body),
-            theme::tokens().dim,
-        );
-        if let Some(from) = resp.dnd_release_payload::<QueueDrag>() {
-            mv = Some((from.0, usize::MAX));
-        } else if let Some(id) = resp.dnd_release_payload::<i64>() {
-            append = Some(*id);
+        if resp.dnd_hover_payload::<QueueDrag>().is_some() || resp.dnd_hover_payload::<i64>().is_some() {
+            ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(t.stroke_medium, t.accent));
         }
-    });
+        if let Some(from) = dropped::<QueueDrag>(&resp) {
+            mv = Some((from.0, i));
+        } else if let Some(id) = dropped::<i64>(&resp) {
+            insert = Some((i, *id));
+        }
+        super::a11y::context_menu(ui, &resp, &mut |ui| {
+            if ui.button(tr("Load to deck A")).clicked() {
+                load = Some((i, 0));
+                ui.close_menu();
+            }
+            if ui.button(tr("Load to deck B")).clicked() {
+                load = Some((i, 1));
+                ui.close_menu();
+            }
+            if ui.button(tr("Move to front")).clicked() {
+                mv = Some((i, 0));
+                ui.close_menu();
+            }
+            if ui.button(tr("Remove")).clicked() {
+                remove = Some(i);
+                ui.close_menu();
+            }
+        });
+    }
+    // The end of the list: rows dropped here go last (library tracks: `panel` appends them).
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), t.list_row + t.space_xs), Sense::hover());
+    let active = resp.dnd_hover_payload::<QueueDrag>().is_some() || resp.dnd_hover_payload::<i64>().is_some();
+    ui.painter().rect_stroke(
+        rect.shrink(t.stroke_thin),
+        egui::CornerRadius::same(t.radius_md),
+        egui::Stroke::new(t.stroke_thin, if active { t.accent } else { t.border }),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        tr("Drag tracks here from the library"),
+        theme::font(t.font_body),
+        t.dim,
+    );
+    if let Some(from) = dropped::<QueueDrag>(&resp) {
+        mv = Some((from.0, usize::MAX));
+    }
 
     if let Some((i, d)) = load {
         app.run("queue.load", json!({"index": i + 1, "deck": d + 1}));
@@ -413,7 +431,5 @@ pub fn panel(app: &mut DjCraftApp, ui: &mut egui::Ui) {
         app.run("queue.move", json!({"from": from + 1, "to": to.saturating_add(1).min(1_000_000)}));
     } else if let Some((i, id)) = insert {
         app.run("queue.insert", json!({"index": i + 1, "track_id": id}));
-    } else if let Some(id) = append {
-        app.run("queue.add", json!({"track_id": id}));
     }
 }

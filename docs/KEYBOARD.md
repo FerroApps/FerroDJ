@@ -23,10 +23,10 @@ decks C (left keys) and D (right keys).
 |--------|-----|
 | Play / pause focused deck | `Space` |
 | Next / previous control | `Tab` / `Shift+Tab` |
-| Next / previous region (top bar, decks, mixer, library); the deck there becomes the focused deck | `F6` / `Shift+F6` |
+| Next / previous region (top bar, decks, mixer, library, automix); the deck there becomes the focused deck | `F6` / `Shift+F6` |
 | Menu of the focused control (the right-click menu) | `Shift+F10` |
 | Load selected track to focused deck | `Enter` |
-| Add selected track to the queue | `Ctrl+Enter` |
+| Add selected track to the automix playlist | `Ctrl+Enter` |
 | Browse library | `↑` `↓` `PgUp` `PgDn` |
 | Close the window focus is in; leave the focused control; with neither, clear the search | `Esc` |
 | Crossfader | `←` `→` |
@@ -45,13 +45,13 @@ decks C (left keys) and D (right keys).
 * **Knobs**: drag up/down, mouse wheel, double-click to reset, hold `Shift` for fine control.
 * **Hot cue pads**: click to set/jump, right-click or `Shift`+click to delete.
 * **Sync**: right-click to make the deck the master.
-* **Library rows**: double-click to load on the focused deck, drag onto any deck or sampler pad,
-  right-click for load-to-deck / queue / playlist / rating.
+* **Library rows**: double-click to load on the focused deck, drag onto any deck, sampler pad or the
+  automix panel, right-click for load-to-deck / automix / playlist / rating.
 
 ## Focus and shortcuts
 
 `Tab` and `Shift+Tab` move keyboard focus through every control in the order they appear (top
-bar, deck A, deck C, mixer, deck B, deck D, library); `F6` jumps between those regions. The focused
+bar, deck A, deck C, mixer, deck B, deck D, library, automix); `F6` jumps between those regions. The focused
 control has a ring in the theme's focus colour.
 
 * While a **text field** is being edited (search, playlist names, settings fields), no shortcut

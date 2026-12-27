@@ -96,8 +96,10 @@ fn playlists_filters_and_the_browser_follow_the_commands() {
     run(&mut s, "library.playlist.delete", json!({"playlist": pl}));
     assert_eq!(s.browser.query.playlist, None);
     err(&mut s, "library.playlist.create", json!({"name": "  "}));
-    let tab = run(&mut s, "library.tab", json!({"tab": "queue"}));
-    assert_eq!(tab["tab"], "queue");
+    let tab = run(&mut s, "library.tab", json!({"tab": "sampler"}));
+    assert_eq!(tab["tab"], "sampler");
+    // The automix playlist is not a view of the library: it has its own panel.
+    err(&mut s, "library.tab", json!({"tab": "queue"}));
 }
 
 #[test]

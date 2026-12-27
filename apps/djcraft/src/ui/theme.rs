@@ -265,6 +265,7 @@ define_tokens! {
         sidebar_w: "size.sidebar_w" = 230.0 [120.0, 480.0], "Library sidebar width.";
         library_h: "size.library_h" = 300.0 [100.0, 1200.0], "Library height until you resize it.";
         library_min: "size.library_min" = 140.0 [80.0, 600.0], "Shortest library.";
+        automix_w: "size.automix_w" = 380.0 [240.0, 800.0], "Automix panel width (it takes at most a third of a narrow window).";
         slider_sm: "size.slider_sm" = 34.0 [16.0, 200.0], "Short slider (stem volumes on a narrow deck).";
         slider_md: "size.slider_md" = 54.0 [16.0, 300.0], "Slider (stem volumes).";
         slider_lg: "size.slider_lg" = 110.0 [32.0, 400.0], "Long slider (stem filters).";

@@ -163,7 +163,9 @@ fn sliders_knobs_and_meters_publish_their_value_and_range() {
 fn tab_visits_every_control_once_in_visual_order_and_comes_back() {
     for decks in [2, 4] {
         let mut r = rig(decks);
-        let expected = focusable(&r.nodes()).len();
+        // Disabled buttons (automix's, with an empty playlist) are in the tree but take no focus.
+        let expected =
+            focusable(&r.nodes()).iter().filter(|n| n["states"]["disabled"] != json!(true)).count();
         let mut order: Vec<(u64, String)> = Vec::new();
         for _ in 0..expected + 3 {
             r.press(Key::Tab, Modifiers::NONE);
@@ -182,11 +184,12 @@ fn tab_visits_every_control_once_in_visual_order_and_comes_back() {
                 .position(|(_, n)| n.contains(needle))
                 .unwrap_or_else(|| panic!("{needle} not reached"))
         };
-        // Top bar, deck A (and C), mixer, deck B (and D), library: the visual order.
+        // Top bar, deck A (and C), mixer, deck B (and D), library, automix: the visual order.
         assert!(first("master volume") < first("Deck A waveform"));
         assert!(first("Deck A waveform") < first("Crossfader"));
         assert!(first("Crossfader") < first("Deck B waveform"));
         assert!(first("Deck B waveform") < first("Search title"));
+        assert!(first("Search title") < first("○ Automix off"));
         if decks == 4 {
             assert!(first("Deck A waveform") < first("Deck C waveform"));
             assert!(first("Deck C waveform") < first("Crossfader"));

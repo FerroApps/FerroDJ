@@ -150,11 +150,11 @@ fn check_geometry(decks: usize, size: (f32, f32), scale: f32, cs: &[Control]) ->
     let what = format!("{decks} decks at {}x{} ×{scale}", size.0, size.1);
     // AccessKit bounds are in points: the window is the screen size over the scale.
     let window = Bounds([0.0, 0.0, f64::from(size.0 / scale), f64::from(size.1 / scale)]);
-    // The library's lists scroll: a control below its region's bottom edge is scrolled out of view.
+    // The library's and automix's lists scroll: a control below its region's bottom edge is scrolled
+    // out of view.
+    let lists = [djcraft_i18n::tr("Library"), djcraft_i18n::tr("Automix")];
     let scrolled = |c: &Control, b: &Bounds| {
-        c.region
-            .as_ref()
-            .is_some_and(|(name, rb)| name == djcraft_i18n::tr("Library") && b.0[3] > rb.0[3] + 1.0)
+        c.region.as_ref().is_some_and(|(name, rb)| lists.contains(&name.as_str()) && b.0[3] > rb.0[3] + 1.0)
     };
     let with_bounds: Vec<(&Control, Bounds)> =
         cs.iter().filter_map(|c| c.bounds.map(|b| (c, b))).filter(|(c, b)| !scrolled(c, b)).collect();
@@ -283,6 +283,70 @@ fn the_library_resizes_from_the_keyboard_and_remembers_its_height() {
     settle(&mut r);
     assert!(browser(&r) < tall, "Home makes it as short as it goes");
     assert!(r.app.config.library_height >= crate::ui::theme::tokens().library_min - 0.5);
+}
+
+/// The automix panel is beside the library, not over it: tracks are dragged from one to the other.
+#[test]
+fn library_tracks_are_dragged_onto_the_automix_playlist_beside_them() {
+    let mut r = rig_at(2, (1600.0, 1000.0), 1.0);
+    for name in ["alpha", "beta"] {
+        let path = std::path::PathBuf::from(format!("{name}.wav"));
+        let tags = djcraft_library::tags::FileTags { title: name.into(), ..Default::default() };
+        r.app.session.library.lock().upsert_track(&path, &tags, 1, 1).expect("track");
+    }
+    r.app.refresh_browser();
+    settle(&mut r);
+    let centre = |r: &Rig, role: &str, name: &str| {
+        let node = r
+            .nodes()
+            .into_iter()
+            .find(|n| n["role"] == json!(role) && n["name"].as_str().is_some_and(|s| s.starts_with(name)));
+        let (x, y) = node.as_ref().and_then(Bounds::of).unwrap_or_else(|| panic!("no {name}")).centre();
+        egui::pos2(x as f32, y as f32)
+    };
+    let drag = |r: &mut Rig, from: egui::Pos2, to: egui::Pos2| {
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        r.frame(vec![egui::Event::PointerMoved(from)]);
+        r.frame(vec![button(from, true)]);
+        r.frame(vec![egui::Event::PointerMoved(from + (to - from) / 2.0)]);
+        r.frame(vec![egui::Event::PointerMoved(to)]);
+        r.frame(vec![button(to, false)]);
+        settle(r);
+    };
+    let titles = |r: &Rig| r.app.queue.rows.iter().map(|t| t.title.clone()).collect::<Vec<_>>();
+    let first = r.app.browser.rows[0].clone();
+    let second = r.app.browser.rows[1].clone();
+
+    let (row, panel) = (centre(&r, "Row", &first.title), centre(&r, "Region", "Automix"));
+    drag(&mut r, row, panel);
+    assert_eq!(titles(&r), [first.title.as_str()], "dropped on the panel: added");
+    assert_eq!(r.app.browser.rows.len(), 2, "the library keeps showing its tracks");
+
+    let (row, top) = (centre(&r, "Row", &second.title), centre(&r, "Row", "1. "));
+    drag(&mut r, row, top);
+    assert_eq!(titles(&r), [second.title, first.title], "dropped on a row: inserted before it, once");
+}
+
+#[test]
+fn the_automix_panel_can_be_hidden_and_gives_its_width_to_the_library() {
+    let mut r = rig_at(2, (1600.0, 1000.0), 1.0);
+    let width = |r: &Rig| {
+        r.nodes()
+            .iter()
+            .find(|n| n["role"] == json!("Region") && n["name"] == json!("Library"))
+            .and_then(Bounds::of)
+            .map(|b| b.w())
+    };
+    let beside = width(&r);
+    r.app.run("settings.set", json!({"key": "automix_panel", "value": false}));
+    settle(&mut r);
+    assert!(r.find("Clear the automix playlist").is_none());
+    assert!(width(&r) > beside);
 }
 
 #[test]

@@ -482,10 +482,12 @@ pub enum Region {
     Deck(usize),
     Mixer,
     Browser,
+    Automix,
 }
 
 impl Region {
-    /// Position in the visual order: top bar, deck A, deck C, mixer, deck B, deck D, browser.
+    /// Position in the visual order: top bar, deck A, deck C, mixer, deck B, deck D, browser,
+    /// automix.
     fn rank(self) -> usize {
         match self {
             Region::TopBar => 0,
@@ -495,6 +497,7 @@ impl Region {
             Region::Deck(1) => 4,
             Region::Deck(_) => 5,
             Region::Browser => 6,
+            Region::Automix => 7,
         }
     }
 
@@ -517,6 +520,7 @@ impl Region {
             Region::Deck(d) => trf!("Deck {deck}", deck = deck_letter(d)),
             Region::Mixer => tr("Mixer").to_string(),
             Region::Browser => tr("Library").to_string(),
+            Region::Automix => tr("Automix").to_string(),
         }
     }
 }

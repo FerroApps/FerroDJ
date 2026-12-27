@@ -515,7 +515,7 @@ fn shortcuts_window(app: &mut DjCraftApp, ctx: &egui::Context) {
                     (tr("Leave a control / close a window"), "Esc"),
                     (tr("Menu of the focused control"), "Shift+F10"),
                     (tr("Load selected to focused deck"), "Enter"),
-                    (tr("Add selected track to the queue"), "Ctrl+Enter"),
+                    (tr("Add selected track to the automix playlist"), "Ctrl+Enter"),
                     (tr("Browse library"), "↑ ↓ PgUp PgDn"),
                     (tr("Crossfader"), "← →"),
                     (tr("Record"), "F5"),

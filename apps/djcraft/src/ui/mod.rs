@@ -234,6 +234,13 @@ fn top_left(app: &mut DjCraftApp, ui: &mut egui::Ui, meter_w: f32) {
     }
     broadcast::live_button(app, ui);
     video::top_bar_button(app, ui);
+    // The automix panel beside the library.
+    let shown = app.config.automix_panel;
+    let r = ui.selectable_label(shown, tr("Automix")).on_hover_text(tr("Show or hide the automix panel"));
+    a11y::toggle(&r, tr("Automix panel"), shown);
+    if r.clicked() {
+        dispatch::set_setting(app, "automix_panel", !shown);
+    }
 }
 
 /// The engine readout in its long and short forms.

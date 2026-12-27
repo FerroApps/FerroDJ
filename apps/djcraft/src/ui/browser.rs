@@ -10,20 +10,12 @@ use djcraft_session::panel_commands::sort_id;
 use egui::{Align, Color32, Layout, RichText, Sense};
 use serde_json::json;
 
+/// The bottom panel: the library and, beside it, the automix panel.
 pub fn panel(app: &mut DjCraftApp, ctx: &egui::Context) {
     super::smart_playlists::editor_window(app, ctx);
     // Library folders: the confirmation before tracks are deleted, the typed search.
     super::library_folders::confirm_window(app, ctx);
     super::library_folders::run_pending_search(app, ctx);
-    let region = a11y::Region::Browser;
-    let a11y_ctx = ctx.clone();
-    let panel = a11y::group(&a11y_ctx, region.id(), egui::accesskit::Role::Region, &region.name(), || {
-        panel_body(app, ctx)
-    });
-    app.view.a11y.region_rect(region, panel.response.rect);
-}
-
-fn panel_body(app: &mut DjCraftApp, ctx: &egui::Context) -> egui::InnerResponse<()> {
     let t = theme::tokens();
     // Layout: the height its splitter set (while dragging, the dragged one), within what leaves
     // the decks their minimum.
@@ -36,28 +28,66 @@ fn panel_body(app: &mut DjCraftApp, ctx: &egui::Context) -> egui::InnerResponse<
         .exact_height(height)
         .frame(egui::Frame::new().fill(t.panel).inner_margin(f32::from(t.margin_panel)))
         .show(ctx, |ui| {
-            splitter(app, ui, height, avail_h);
-            let sidebar_w = t.sidebar_w.min(ui.available_width() * 0.25);
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(sidebar_w, ui.available_height()),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        sidebar(app, ui);
-                    },
-                );
-                ui.separator();
-                ui.vertical(|ui| {
-                    if app.browser.tab == SidebarTab::Sampler {
-                        super::sampler::panel(app, ui);
-                    } else if app.browser.tab == SidebarTab::Queue {
-                        super::queue::panel(app, ui);
-                    } else {
-                        track_table(app, ui);
-                    }
-                });
+            // The library and the automix panel are two regions side by side: tracks go from the
+            // first to the second.
+            let full = ui.available_rect_before_wrap();
+            let mut library = full;
+            let mut automix = None;
+            if app.config.automix_panel {
+                let split = full.right() - super::layout::automix_width(full.width(), t);
+                library.set_right(split - t.space_lg);
+                automix = Some(egui::Rect::from_min_max(egui::pos2(split, full.top()), full.max));
+                let x = split - t.space_lg / 2.0;
+                ui.painter().vline(x, full.y_range(), egui::Stroke::new(t.stroke_thin, t.border));
+            }
+            region(app, ui, a11y::Region::Browser, library, |app, ui| {
+                splitter(app, ui, height, avail_h);
+                library_body(app, ui);
             });
-        })
+            if let Some(rect) = automix {
+                region(app, ui, a11y::Region::Automix, rect, super::queue::panel);
+            }
+        });
+}
+
+/// Draws `add` in `rect` as the accessibility region `region`.
+fn region(
+    app: &mut DjCraftApp,
+    ui: &mut egui::Ui,
+    region: a11y::Region,
+    rect: egui::Rect,
+    add: impl FnOnce(&mut DjCraftApp, &mut egui::Ui),
+) {
+    let ctx = ui.ctx().clone();
+    a11y::group(&ctx, region.id(), egui::accesskit::Role::Region, &region.name(), || {
+        let area = egui::UiBuilder::new().id_salt(region.id()).max_rect(rect);
+        ui.allocate_new_ui(area.layout(Layout::top_down(Align::Min)), |ui| {
+            ui.set_clip_rect(rect.expand(theme::tokens().space_xs).intersect(ui.clip_rect()));
+            add(app, ui);
+        });
+    });
+    app.view.a11y.region_rect(region, rect);
+}
+
+fn library_body(app: &mut DjCraftApp, ui: &mut egui::Ui) {
+    let sidebar_w = theme::tokens().sidebar_w.min(ui.available_width() * 0.25);
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(sidebar_w, ui.available_height()),
+            Layout::top_down(Align::Min),
+            |ui| {
+                sidebar(app, ui);
+            },
+        );
+        ui.separator();
+        ui.vertical(|ui| {
+            if app.browser.tab == SidebarTab::Sampler {
+                super::sampler::panel(app, ui);
+            } else {
+                track_table(app, ui);
+            }
+        });
+    });
 }
 
 /// The handle at the top of the library: drag it, or focus it (Tab) and use the arrow keys, to
@@ -127,19 +157,14 @@ fn sidebar(app: &mut DjCraftApp, ui: &mut egui::Ui) {
             (SidebarTab::Folders, tr("Folders")),
             (SidebarTab::History, tr("History")),
             (SidebarTab::Sampler, tr("Sampler")),
-            (SidebarTab::Queue, tr("Queue")),
         ] {
             let r = ui.selectable_label(app.browser.tab == tab, RichText::new(label).small());
-            if tab == SidebarTab::Queue {
-                super::queue::tab_drop(app, &r);
-            }
             if r.clicked() {
                 let id = match tab {
                     SidebarTab::Playlists => "playlists",
                     SidebarTab::Folders => "folders",
                     SidebarTab::History => "history",
                     SidebarTab::Sampler => "sampler",
-                    SidebarTab::Queue => "queue",
                 };
                 app.run("library.tab", json!({"tab": id}));
             }
@@ -155,7 +180,6 @@ fn sidebar(app: &mut DjCraftApp, ui: &mut egui::Ui) {
                 RichText::new(tr("12 pads, mixed into the master bus.")).small().color(theme::tokens().dim),
             );
         }
-        SidebarTab::Queue => super::queue::sidebar(app, ui),
     });
     a11y::scroll_area(ui.ctx(), &out, tr("Library sidebar"));
 }
@@ -241,8 +265,9 @@ fn history(app: &mut DjCraftApp, ui: &mut egui::Ui) {
         ui.label(RichText::new(tr("Nothing played yet")).small().color(theme::tokens().dim));
     }
     for row in hist.iter().take(100) {
-        let r =
-            ui.add(egui::Label::new(RichText::new(row.display()).small()).sense(Sense::click()).truncate());
+        let r = ui.add(
+            egui::Label::new(RichText::new(row.display()).small()).sense(Sense::click_and_drag()).truncate(),
+        );
         if r.double_clicked() {
             app.run("deck.load", json!({"deck": app.focused_deck + 1, "track_id": row.id}));
         }
@@ -436,7 +461,7 @@ fn track_rows(app: &mut DjCraftApp, ui: &mut egui::Ui) {
             let is_sel = selected == Some(i);
             // A stable id per track, so keyboard focus stays on a row as the list scrolls.
             let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), row_h), Sense::hover());
-            let resp = ui.interact(rect, egui::Id::new(("track-row", row.id)), Sense::click());
+            let resp = ui.interact(rect, egui::Id::new(("track-row", row.id)), Sense::click_and_drag());
             let painter = ui.painter();
             let deck_idx = loaded_ids.iter().position(|id| *id == Some(row.id));
             let resp =
@@ -543,11 +568,11 @@ fn track_rows(app: &mut DjCraftApp, ui: &mut egui::Ui) {
                     }
                 }
                 ui.separator();
-                if ui.button(tr("Add to queue")).clicked() {
+                if ui.button(tr("Add to automix")).clicked() {
                     queue_add = Some((row.id, false));
                     ui.close_menu();
                 }
-                if ui.button(tr("Play next")).clicked() {
+                if ui.button(tr("Play next in automix")).clicked() {
                     queue_add = Some((row.id, true));
                     ui.close_menu();
                 }
@@ -676,5 +701,5 @@ fn row_node(
         name = trf!("{track}, key compatible", track = name);
     }
     a11y::table::row(resp, i, selected, &name, &nodes);
-    a11y::describe(resp, tr("Up/Down: select · Enter: load to the focused deck · Ctrl+Enter: add to the queue · Shift+F10: menu"));
+    a11y::describe(resp, tr("Up/Down: select · Enter: load to the focused deck · Ctrl+Enter: add to automix · Shift+F10: menu"));
 }

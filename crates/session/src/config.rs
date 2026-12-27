@@ -70,6 +70,8 @@ pub struct AppConfig {
     /// Height of the library panel in points, as last set by its splitter (the window keeps it
     /// between the library's minimum and what leaves the decks their minimum).
     pub library_height: f32,
+    /// Show the automix panel (switch, playlist) beside the library.
+    pub automix_panel: bool,
     // Layout: end
     /// Library folders: the automatic checks for new, changed and missing files.
     pub library: crate::library_folders::LibrarySettings,
@@ -107,6 +109,7 @@ impl Default for AppConfig {
             video: crate::video::VideoSettings::default(),
             library: Default::default(),         // Library folders
             library_height: 300.0,               // Layout
+            automix_panel: true,                 // Layout
             language: djcraft_i18n::AUTO.into(), // Translations
         }
     }

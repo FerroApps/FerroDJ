@@ -343,7 +343,7 @@ generated from the registry; `DJCRAFT_UPDATE_DOCS=1 cargo test -p djcraft-sessio
 | `library.sort` | Sort the track table by a column. | `by` one of title, artist, album, genre, bpm, key, duration, added, rating, play_count; [`descending` boolean] | changes |
 | `library.filter` | Choose what the track table lists: a playlist (0 = all tracks), a smart playlist (0 = none), a library folder or one of its subfolders (empty = all), only missing tracks, and the key and tempo matches against the focused deck. | [`playlist` integer 0–9223372036854775807]; [`smart` integer 0–9223372036854775807]; [`folder` text]; [`key_match` boolean]; [`bpm_match` boolean]; [`missing` boolean] | changes |
 | `library.select` | Select browser row `index` (1 = the first). | `index` integer 1–1000000 | changes |
-| `library.tab` | Show a tab of the library sidebar: playlists, folders, history, sampler or queue. | `tab` one of playlists, folders, history, sampler, queue | changes |
+| `library.tab` | Show a tab of the library sidebar: playlists, folders, history or sampler. | `tab` one of playlists, folders, history, sampler | changes |
 | `library.playlist.create` | Create a playlist and show it. | `name` text | changes |
 | `library.playlist.rename` | Give a playlist another name. | `playlist` integer 1–9223372036854775807; `name` text | changes |
 | `library.playlist.delete` | Delete a playlist (its tracks stay in the library). | `playlist` integer 1–9223372036854775807 | changes |

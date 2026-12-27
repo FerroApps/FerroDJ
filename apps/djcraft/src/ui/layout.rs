@@ -109,6 +109,12 @@ pub fn library_height(avail_h: f32, wanted: f32, decks: usize, t: &Tokens, deck_
     wanted.clamp(t.library_min, most)
 }
 
+/// Width of the automix panel beside the library, in a bottom panel `width` wide: its token, but
+/// never more than a third, so the library keeps room for its sidebar and columns.
+pub fn automix_width(width: f32, t: &Tokens) -> f32 {
+    t.automix_w.min(width / 3.0)
+}
+
 /// The rows of a deck under its transport row, most important first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
