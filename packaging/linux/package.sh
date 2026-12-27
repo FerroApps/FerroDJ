@@ -24,7 +24,7 @@ set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.djcraft
+APP_ID=dev.ferro.djcraft
 
 SKIP_BUILD=0
 FORMATS="appimage deb rpm tar"
@@ -48,7 +48,7 @@ case "$ARCH" in
   riscv64) DEB_ARCH=riscv64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-export DJCRAFT_MAINTAINER="${DJCRAFT_MAINTAINER:-DjCraft contributors <https://github.com/Dasemu/DjCraft/issues>}"
+export DJCRAFT_MAINTAINER="${DJCRAFT_MAINTAINER:-DjCraft contributors <https://github.com/FerroApps/FerroDJ/issues>}"
 # The oldest glibc the binaries run on: the build host's, unless the workflow names it.
 GLIBC_FLOOR="${GLIBC_FLOOR:-$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{ print $2 }')}"
 [[ "$GLIBC_FLOOR" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "error: could not tell the glibc version (set GLIBC_FLOOR)" >&2; exit 1; }
@@ -180,7 +180,7 @@ if has appimage; then
   # fetch only the blocks that changed in a newer release, through the .zsync published next to
   # each AppImage on GitHub Releases. `latest` is the newest published release that is not a
   # pre-release. A fork's builds point at its own releases through GITHUB_REPOSITORY.
-  REPO="${GITHUB_REPOSITORY:-Dasemu/DjCraft}"
+  REPO="${GITHUB_REPOSITORY:-FerroApps/FerroDJ}"
   UPDATE_INFO="gh-releases-zsync|${REPO%%/*}|${REPO#*/}|latest|djcraft-*-linux-$ARCH.AppImage.zsync"
   # Extract-and-run: works without FUSE (containers, CI). The output embeds the static runtime,
   # so users don't need libfuse2 either. With zsyncmake on the host (CI installs the zsync
