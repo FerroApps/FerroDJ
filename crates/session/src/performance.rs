@@ -123,7 +123,7 @@ impl TapTempo {
         let (first, last) = (self.taps.first()?, self.taps.last()?);
         let intervals = self.taps.len().checked_sub(1).filter(|n| *n > 0)?;
         let mean = (last - first) / intervals as f64;
-        (mean > 0.0).then(|| 60.0 / mean)
+        (mean > 0.0).then_some(60.0 / mean)
     }
 
     /// Number of taps in the current sequence.
