@@ -69,8 +69,13 @@ fn write_token(path: &Path, token: &str) -> Result<(), String> {
 
 impl ControlServer {
     /// Listen on `127.0.0.1:port` (`0` picks a free port) and write a fresh token to
-    /// `token_file` (readable by this user only on Unix).
-    pub fn start(port: u16, token_file: &Path) -> Result<ControlServer, String> {
+    /// `token_file` (readable by this user only on Unix). `wake` runs on a connection's thread
+    /// after a request was queued for [`ControlServer::poll`], and must not block.
+    pub fn start(
+        port: u16,
+        token_file: &Path,
+        wake: impl Fn() + Clone + Send + 'static,
+    ) -> Result<ControlServer, String> {
         let token =
             craft_control_protocol::new_token().ok_or(en!("the system gave no random bytes for a token"))?;
         write_token(token_file, &token)?;
@@ -84,7 +89,7 @@ impl ControlServer {
             .spawn(move || {
                 for stream in listener.incoming() {
                     let Ok(stream) = stream else { continue };
-                    let (tx, token) = (tx.clone(), token.clone());
+                    let (tx, token, wake) = (tx.clone(), token.clone(), wake.clone());
                     let _ =
                         std::thread::Builder::new().name("djcraft-control-conn".into()).spawn(move || {
                             let _ = craft_control_protocol::serve_tcp(
@@ -96,6 +101,7 @@ impl ControlServer {
                                 |method, params| {
                                     let (reply, wait) = crossbeam_channel::bounded(1);
                                     tx.send(Pending { method, params, reply }).ok()?;
+                                    wake();
                                     Some(wait.recv_timeout(REPLY_TIMEOUT).unwrap_or_else(|_| {
                                         reply_err("the application did not answer in time")
                                     }))
@@ -109,12 +115,15 @@ impl ControlServer {
     }
 
     /// Answer the waiting requests with `handle(method, params)` (a [`reply_ok`] / [`reply_err`]
-    /// object). Call from the thread that owns the session.
-    pub fn poll(&self, mut handle: impl FnMut(&str, &Value) -> Value) {
+    /// object). Call from the thread that owns the session. Returns whether there were any.
+    pub fn poll(&self, mut handle: impl FnMut(&str, &Value) -> Value) -> bool {
+        let mut any = false;
         for p in self.rx.try_iter() {
+            any = true;
             let reply = handle(&p.method, &p.params);
             let _ = p.reply.send(reply);
         }
+        any
     }
 }
 

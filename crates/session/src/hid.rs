@@ -12,7 +12,7 @@
 use crate::Session;
 use djcraft_hid::backend::{DeviceInfo, HidBackend};
 use djcraft_hid::learn::{InputLearner, LearnKind, LedFinder, ReportMonitor};
-use djcraft_hid::manager::{HidStatus, ManagerOptions};
+use djcraft_hid::manager::{HidStatus, ManagerOptions, Waker};
 use djcraft_hid::{Decoder, DeviceMatch, HidFeedback, HidManager, HidMapping};
 use djcraft_i18n::{en, enn};
 use djcraft_midi::{Action, FeedbackSnapshot, OutputState};
@@ -94,6 +94,7 @@ pub struct HidState {
     /// Why the device list or the backend is unavailable (also "not supported on this OS").
     pub backend_error: Option<String>,
     manager: Option<HidManager>,
+    waker: Option<Waker>,
     /// The active mapping (may be empty while learning).
     pub mapping: HidMapping,
     /// File the active mapping was loaded from or saved to.
@@ -134,6 +135,7 @@ impl Default for HidState {
             devices: Vec::new(),
             backend_error: None,
             manager: None,
+            waker: None,
             mapping: HidMapping::default(),
             mapping_path: None,
             saved: Vec::new(),
@@ -342,9 +344,20 @@ impl Session {
             Some(m) => m.set_matcher(matcher),
             None => {
                 let b = self.hid_backend();
-                self.hid.manager = Some(HidManager::start(b, matcher, ManagerOptions::default()));
+                let manager = HidManager::start(b, matcher, ManagerOptions::default());
+                if let Some(wake) = &self.hid.waker {
+                    manager.set_waker(wake.clone());
+                }
+                self.hid.manager = Some(manager);
             }
         }
+    }
+
+    pub(crate) fn set_hid_waker(&mut self, wake: Waker) {
+        if let Some(m) = &self.hid.manager {
+            m.set_waker(wake.clone());
+        }
+        self.hid.waker = Some(wake);
     }
 
     /// Remember the mapping file for the next start.

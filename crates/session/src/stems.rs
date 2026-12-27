@@ -176,6 +176,11 @@ impl StemJobs {
         }
     }
 
+    /// A deck's track is being separated.
+    pub fn is_working(&self) -> bool {
+        self.jobs.iter().any(Option::is_some)
+    }
+
     fn cancel(&mut self, deck: usize) {
         if let Some(Some(job)) = self.jobs.get_mut(deck).map(Option::take) {
             job.control.cancel();

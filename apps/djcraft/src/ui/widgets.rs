@@ -182,6 +182,24 @@ pub fn vu_vertical(ui: &mut Ui, left: f32, right: f32, size: Vec2, name: &str) {
     }
 }
 
+/// A turning arc for background work. Unlike [`egui::Spinner`] it does not ask for full-rate
+/// redraws: it moves with the frames the window draws anyway while the work runs.
+pub fn busy(ui: &mut Ui) {
+    let t = theme::tokens();
+    let size = ui.spacing().interact_size.y;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ProgressIndicator));
+    let radius = (size - t.stroke_medium) / 2.0 - t.space_xs;
+    let turn = (ui.input(|i| i.time) % 1.0) as f32;
+    let points = (0..=20)
+        .map(|i| {
+            let angle = 2.0 * PI * (turn + 0.7 * i as f32 / 20.0);
+            rect.center() + radius * Vec2::angled(angle)
+        })
+        .collect();
+    ui.painter().add(PathShape::line(points, Stroke::new(t.stroke_medium, t.text_strong)));
+}
+
 /// Horizontal stereo VU meter (`name` is its accessible name).
 pub fn vu_horizontal(ui: &mut Ui, left: f32, right: f32, width: f32, name: &str) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, theme::tokens().meter_h), Sense::hover());

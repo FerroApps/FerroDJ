@@ -56,6 +56,9 @@ pub struct HidStatus {
     pub error: Option<String>,
 }
 
+/// Called from the I/O thread after an input report was queued.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
+
 enum Cmd {
     Write(OutReport),
     SetMatcher(DeviceMatch),
@@ -72,6 +75,7 @@ struct Shared {
     write_errors: AtomicU64,
     device: Mutex<Option<DeviceInfo>>,
     error: Mutex<Option<String>>,
+    waker: Mutex<Option<Waker>>,
 }
 
 /// Handle to the I/O thread.
@@ -104,6 +108,12 @@ impl HidManager {
     pub fn set_matcher(&self, matcher: DeviceMatch) {
         // Blocking send is fine: the queue is only ever full of writes and the worker drains it.
         let _ = self.cmd.send_timeout(Cmd::SetMatcher(matcher), Duration::from_millis(200));
+    }
+
+    /// Call `wake` whenever an input report was queued, so the application can read it at once
+    /// instead of at its next poll. It runs on the I/O thread and must not block.
+    pub fn set_waker(&self, wake: Waker) {
+        *self.shared.waker.lock() = Some(wake);
     }
 
     /// Take the input reports received so far (at most `max`), oldest first.
@@ -211,6 +221,10 @@ impl Worker {
                         let report = buf.get(..n.min(buf.len())).unwrap_or_default().to_vec();
                         if let Err(TrySendError::Full(_)) = self.reports.try_send(report) {
                             self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+                        }
+                        let wake = self.shared.waker.lock().clone();
+                        if let Some(wake) = wake {
+                            wake();
                         }
                     }
                     Err(e) => {

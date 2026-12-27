@@ -358,7 +358,9 @@ fn status_bar(app: &mut DjCraftApp, ctx: &egui::Context) {
                         );
                     }
                     if !app.browser.scan_status.is_empty() {
-                        ui.spinner();
+                        if app.browser.scanner.is_some() {
+                            widgets::busy(ui);
+                        }
                         ui.label(
                             RichText::new(msg(&app.browser.scan_status)).small().color(theme::tokens().dim),
                         );

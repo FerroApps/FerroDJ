@@ -16,6 +16,7 @@
 //! one implementation and every feature works without the GUI.
 
 pub mod access;
+pub mod activity;
 pub mod automix;
 pub mod automix_commands; // Automix: state and "automix this list"
 pub mod broadcast;
