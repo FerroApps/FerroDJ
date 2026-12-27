@@ -4,7 +4,7 @@ use super::theme::hot_cue_colors;
 use super::{a11y, fmt_time, theme};
 use djcraft_analysis::{TempoMap, WaveformSummary};
 use djcraft_i18n::{tr, trf};
-use egui::{Color32, CornerRadius, Pos2, Rect, Stroke, Ui};
+use egui::{Color32, CornerRadius, Mesh, Pos2, Rect, Shape, Stroke, Ui};
 
 pub struct WaveMarkers {
     pub cue: Option<f64>,
@@ -27,6 +27,28 @@ impl WaveMarkers {
     fn cue_color(&self, i: usize) -> Color32 {
         let defaults = hot_cue_colors();
         self.hot_cue_colors.get(i).copied().unwrap_or(defaults[i % defaults.len()])
+    }
+}
+
+/// The highest low, mid and high level of the bins `from..to`.
+fn band_levels(wave: &WaveformSummary, from: usize, to: usize) -> [u8; 3] {
+    [&wave.low, &wave.mid, &wave.high]
+        .map(|band| band.get(from..to).and_then(|bins| bins.iter().copied().max()).unwrap_or(0))
+}
+
+/// Add a waveform column to `mesh`: the three bands around `mid_y`, tallest first so that the
+/// smaller ones stay visible. One mesh for all columns is much cheaper to draw than a shape each.
+fn add_column(mesh: &mut Mesh, x: std::ops::Range<f32>, mid_y: f32, half_h: f32, levels: [u8; 3], fade: f32) {
+    let t = theme::tokens();
+    let [low, mid, high] = levels;
+    let mut bands = [(low, t.wave_low), (mid, t.wave_mid), (high, t.wave_high)];
+    bands.sort_by_key(|band| std::cmp::Reverse(band.0));
+    for (level, color) in bands {
+        let h = f32::from(level) / 255.0 * half_h;
+        if h >= 0.5 {
+            let bar = Rect::from_x_y_ranges(x.start..=x.end, mid_y - h..=mid_y + h);
+            mesh.add_colored_rect(bar, if fade < 1.0 { color.gamma_multiply(fade) } else { color });
+        }
     }
 }
 
@@ -76,40 +98,17 @@ pub fn scrolling(
     let step = if bin_px < 0.5 { (0.5 / bin_px).ceil() as usize } else { 1 };
     let first_bin = ((t0 * bps).floor() as i64).max(0) as usize;
     let last_bin = (((t0 + window_secs) * bps).ceil() as usize).min(wave.len());
+    let mut mesh = Mesh::default();
     let mut b = first_bin;
     while b < last_bin {
         let x = rect.left() + (((b as f64 / bps) - t0) * px_per_sec) as f32;
         let w = (bin_px * step as f32).max(1.0);
         // Aggregate `step` bins.
         let end = (b + step).min(last_bin);
-        let (mut lo, mut mi, mut hi) = (0u32, 0u32, 0u32);
-        for i in b..end {
-            lo = lo.max(wave.low[i] as u32);
-            mi = mi.max(wave.mid[i] as u32);
-            hi = hi.max(wave.high[i] as u32);
-        }
-        let lo_h = lo as f32 / 255.0 * half_h;
-        let mi_h = mi as f32 / 255.0 * half_h;
-        let hi_h = hi as f32 / 255.0 * half_h;
-        // Draw tallest first so smaller bands overlay.
-        let mut bands = [
-            (lo_h, theme::tokens().wave_low),
-            (mi_h, theme::tokens().wave_mid),
-            (hi_h, theme::tokens().wave_high),
-        ];
-        bands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        for (h, c) in bands {
-            if h < 0.5 {
-                continue;
-            }
-            painter.rect_filled(
-                Rect::from_min_max(Pos2::new(x, mid_y - h), Pos2::new(x + w, mid_y + h)),
-                CornerRadius::ZERO,
-                c,
-            );
-        }
+        add_column(&mut mesh, x..x + w, mid_y, half_h, band_levels(wave, b, end), 1.0);
         b = end;
     }
+    painter.add(Shape::mesh(mesh));
 
     // Beat grid: the real beat positions of the tempo map (a variable grid's beats are not
     // evenly spaced).
@@ -345,34 +344,16 @@ pub fn overview(
             let cols = rect.width().max(1.0) as usize;
             let mid_y = rect.center().y;
             let half_h = rect.height() / 2.0 - 1.0;
+            let mut mesh = Mesh::default();
             for c in 0..cols {
                 let b0 = c * n / cols;
                 let b1 = ((c + 1) * n / cols).max(b0 + 1).min(n);
-                let (mut lo, mut mi, mut hi) = (0u32, 0u32, 0u32);
-                for i in b0..b1 {
-                    lo = lo.max(wave.low[i] as u32);
-                    mi = mi.max(wave.mid[i] as u32);
-                    hi = hi.max(wave.high[i] as u32);
-                }
                 let x = rect.left() + c as f32;
                 let played = (c as f64 / cols as f64) < position_frac;
-                let dim = |col: Color32| if played { col } else { col.gamma_multiply(0.45) };
-                let mut bands = [
-                    (lo as f32 / 255.0 * half_h, theme::tokens().wave_low),
-                    (mi as f32 / 255.0 * half_h, theme::tokens().wave_mid),
-                    (hi as f32 / 255.0 * half_h, theme::tokens().wave_high),
-                ];
-                bands.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-                for (h, col) in bands {
-                    if h < 0.5 {
-                        continue;
-                    }
-                    painter.line_segment(
-                        [Pos2::new(x, mid_y - h), Pos2::new(x, mid_y + h)],
-                        Stroke::new(1.0_f32, dim(col)),
-                    );
-                }
+                let fade = if played { 1.0 } else { 0.45 };
+                add_column(&mut mesh, x..x + 1.0, mid_y, half_h, band_levels(wave, b0, b1), fade);
             }
+            painter.add(Shape::mesh(mesh));
             // Cue markers on the overview.
             if duration > 0.0 {
                 let mark = |t: f64, col: Color32| {

@@ -11,6 +11,8 @@
 - ArtCraft suite conventions: `apps/` + `crates/<name>` layout, MIT OR Apache-2.0, shared rules in
   `AGENTS.md`, shared CI and release workflows, `cargo xtask`, application id `ai.storyteller.djcraft`.
   The settings folder moved; minimum Rust is 1.95 (the craft-libs crates need it).
+- The waveforms are much cheaper to draw while a deck plays: each one is a single mesh instead of a shape
+  per band and column.
 - `djcraft-cli`: `analyze`, `scan`, `list`, `paths`.
 - Beat grid editor, memory cues and saved loops with labels and colours, pad modes.
 - Smart playlists; import from Rekordbox XML, iTunes XML, Serato crates and M3U; M3U8 export.
