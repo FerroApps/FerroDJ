@@ -124,3 +124,14 @@ fn hostile_files_give_errors_not_panics() {
     }
     assert!(matches!(decode_file(&dir.path().join("missing.opus")), Err(DecodeError::Io(_))));
 }
+
+/// Analysing a file while it is decoded gives what analysing the whole decoded audio gives.
+#[test]
+fn a_file_is_analysed_like_its_decoded_audio() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("track.wav");
+    std::fs::write(&path, encoded(&signal(44_100, 15.0, 124.0), EncodeFormat::Wav)).unwrap();
+    let whole = djcraft_analysis::analyze_audio(&decode_file(&path).unwrap()).unwrap();
+    assert!(whole.bpm.is_some());
+    assert_eq!(djcraft_analysis::analyze_file(&path).unwrap(), whole);
+}

@@ -63,11 +63,6 @@ impl DecodedAudio {
         self.frames() as f64 / self.sample_rate as f64
     }
 
-    /// Downmix to mono.
-    pub fn to_mono(&self) -> Vec<f32> {
-        self.samples.as_chunks::<2>().0.iter().map(|f| 0.5 * (f[0] + f[1])).collect()
-    }
-
     /// Return a copy resampled to `target_rate` (no-op if already matching).
     pub fn resampled(&self, target_rate: u32) -> DecodedAudio {
         if self.sample_rate == target_rate {
@@ -116,24 +111,49 @@ pub fn is_supported(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Where decoded audio goes, block by block.
+pub(crate) trait Sink {
+    /// About `samples` stereo samples will follow (a claim of the file's headers, bounded).
+    fn reserve(&mut self, _samples: usize) {}
+    /// The next interleaved stereo samples and their rate. `false` stops the decoder.
+    fn push(&mut self, stereo: &[f32], sample_rate: u32) -> bool;
+}
+
+impl Sink for DecodedAudio {
+    fn reserve(&mut self, samples: usize) {
+        self.samples.reserve_exact(samples);
+    }
+
+    fn push(&mut self, stereo: &[f32], sample_rate: u32) -> bool {
+        self.samples.extend_from_slice(stereo);
+        self.sample_rate = sample_rate;
+        true
+    }
+}
+
 /// Decode an entire file into memory as interleaved stereo.
 pub fn decode_file(path: &Path) -> Result<DecodedAudio, DecodeError> {
+    decode_into(path, || DecodedAudio { samples: Vec::new(), sample_rate: 0 })
+}
+
+/// Decode a file into a sink from `new`, which is called again when the second decoder starts over.
+pub(crate) fn decode_into<S: Sink>(path: &Path, new: impl Fn() -> S) -> Result<S, DecodeError> {
     // Symphonia 0.5 panics on some malformed files (a Matroska file with a damaged EBML header,
     // for one). The workspace unwinds on panic, so such a file is an error here, and the second
     // decoder gets its turn.
-    let symphonia = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_symphonia(path)))
+    let symphonia = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode_symphonia(path, new())))
         .unwrap_or_else(|_| Err(DecodeError::Format("the Symphonia decoder failed on this file".into())));
     match symphonia {
-        Ok(audio) => Ok(audio),
+        Ok(sink) => Ok(sink),
         // A file that cannot be opened cannot be opened by the second decoder either, and a
         // file that is too long stays too long.
         Err(e @ (DecodeError::Io(_) | DecodeError::TooLong)) => Err(e),
-        Err(_) => decode_craft(path),
+        Err(_) => decode_craft(path, new()),
     }
 }
 
 /// Decode with craft-audio's native decoders, streaming from the file.
-fn decode_craft(path: &Path) -> Result<DecodedAudio, DecodeError> {
+fn decode_craft<S: Sink>(path: &Path, mut sink: S) -> Result<S, DecodeError> {
     let file = File::open(path)?;
     let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let ext = path.extension().and_then(|e| e.to_str());
@@ -142,12 +162,14 @@ fn decode_craft(path: &Path) -> Result<DecodedAudio, DecodeError> {
     if sample_rate == 0 {
         return Err(DecodeError::Format("the file gives no sample rate".into()));
     }
-    let mut out: Vec<f32> = Vec::with_capacity(reserve_for(dec.info().frames, file_len));
+    sink.reserve(reserve_for(dec.info().frames, file_len));
+    let mut total = 0usize;
+    let mut stereo: Vec<f32> = Vec::new();
     loop {
         let block = match dec.next_block() {
             Ok(Some(b)) => b,
             Ok(None) => break,
-            Err(e) if out.is_empty() => return Err(craft_error(e)),
+            Err(e) if total == 0 => return Err(craft_error(e)),
             // Keep what decoded before a failed read, as the Symphonia path does.
             Err(_) => break,
         };
@@ -156,15 +178,20 @@ fn decode_craft(path: &Path) -> Result<DecodedAudio, DecodeError> {
             break;
         }
         let frames = block.frames();
-        if out.len().saturating_add(frames.saturating_mul(2)) > MAX_DECODED_SAMPLES {
+        total = total.saturating_add(frames.saturating_mul(2));
+        if total > MAX_DECODED_SAMPLES {
             return Err(DecodeError::TooLong);
         }
-        push_planar_as_stereo(&mut out, &block.channels, frames);
+        stereo.clear();
+        push_planar_as_stereo(&mut stereo, &block.channels, frames);
+        if !sink.push(&stereo, sample_rate) {
+            break;
+        }
     }
-    if out.is_empty() {
+    if total == 0 {
         return Err(DecodeError::NoTrack);
     }
-    Ok(DecodedAudio { samples: out, sample_rate })
+    Ok(sink)
 }
 
 fn craft_error(e: craft_audio::AudioError) -> DecodeError {
@@ -175,7 +202,7 @@ fn craft_error(e: craft_audio::AudioError) -> DecodeError {
 }
 
 /// Decode with Symphonia.
-fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
+fn decode_symphonia<S: Sink>(path: &Path, mut sink: S) -> Result<S, DecodeError> {
     let file = File::open(path)?;
     let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
@@ -200,7 +227,9 @@ fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
         .map_err(|e| DecodeError::Format(e.to_string()))?;
 
     let mut sample_rate = params.sample_rate.unwrap_or(44_100);
-    let mut out: Vec<f32> = Vec::with_capacity(reserve_for(params.n_frames.unwrap_or(0), file_len));
+    sink.reserve(reserve_for(params.n_frames.unwrap_or(0), file_len));
+    let mut total = 0usize;
+    let mut stereo: Vec<f32> = Vec::new();
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
     let mut channels: usize;
 
@@ -210,7 +239,7 @@ fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
             Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
             Err(SymError::ResetRequired) => break,
             Err(e) => {
-                if out.is_empty() {
+                if total == 0 {
                     return Err(DecodeError::Format(e.to_string()));
                 }
                 break;
@@ -231,10 +260,15 @@ fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
                 }
                 buf.copy_interleaved_ref(decoded);
                 let frames = buf.samples().len() / channels;
-                if out.len().saturating_add(frames.saturating_mul(2)) > MAX_DECODED_SAMPLES {
+                total = total.saturating_add(frames.saturating_mul(2));
+                if total > MAX_DECODED_SAMPLES {
                     return Err(DecodeError::TooLong);
                 }
-                push_as_stereo(&mut out, buf.samples(), channels);
+                stereo.clear();
+                push_as_stereo(&mut stereo, buf.samples(), channels);
+                if !sink.push(&stereo, sample_rate) {
+                    break;
+                }
             }
             Err(SymError::DecodeError(_)) => continue, // skip corrupt frame
             Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
@@ -242,13 +276,13 @@ fn decode_symphonia(path: &Path) -> Result<DecodedAudio, DecodeError> {
         }
     }
 
-    if out.is_empty() {
+    if total == 0 {
         return Err(DecodeError::NoTrack);
     }
     if sample_rate == 0 {
         return Err(DecodeError::Format("the file gives no sample rate".into()));
     }
-    Ok(DecodedAudio { samples: out, sample_rate })
+    Ok(sink)
 }
 
 /// Fold one frame of `n > 2` channels (WAV order: L R C LFE, then surround pairs) to stereo:

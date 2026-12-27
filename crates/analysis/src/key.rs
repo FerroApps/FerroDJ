@@ -1,6 +1,6 @@
 //! Musical key detection via chroma profiles (Krumhansl–Schmuckler) with Camelot output.
 
-use crate::stft::Stft;
+use crate::stft::{Frames, Stft};
 use serde::{Deserialize, Serialize};
 
 // Large FFT: at 100 Hz a semitone is only ~6 Hz, so we need ~2.7 Hz bins.
@@ -101,48 +101,68 @@ impl std::fmt::Display for Key {
 
 /// Accumulate a 12-bin chroma vector over the whole signal.
 pub fn chroma(mono: &[f32], sample_rate: u32) -> [f32; 12] {
-    let mut chroma = [0.0f32; 12];
-    if mono.len() < FFT_SIZE {
-        return chroma;
-    }
-    let mut stft = Stft::new(FFT_SIZE);
-    let bins = stft.bins();
-    let mut mags = vec![0.0f32; bins];
-    // Precompute bin -> pitch class and weight for 100 Hz .. 5 kHz. Below 100 Hz
-    // the Hann main lobe is wider than a semitone, so bass is read via harmonics.
-    let mut bin_pc: Vec<(usize, u8, f32)> = Vec::new();
-    for k in 1..bins {
-        let f = stft.bin_freq(k, sample_rate);
-        if !(100.0..=5_000.0).contains(&f) {
-            continue;
+    let mut c = Chroma::new(sample_rate);
+    c.push(mono);
+    c.finish()
+}
+
+/// [`chroma`] of a signal that arrives in pieces.
+pub(crate) struct Chroma {
+    chroma: [f32; 12],
+    frames: Frames,
+    stft: Stft,
+    mags: Vec<f32>,
+    /// Bin, pitch class, weight.
+    bin_pc: Vec<(usize, u8, f32)>,
+}
+
+impl Chroma {
+    pub(crate) fn new(sample_rate: u32) -> Self {
+        let stft = Stft::new(FFT_SIZE);
+        let bins = stft.bins();
+        // Precompute bin -> pitch class and weight for 100 Hz .. 5 kHz. Below 100 Hz
+        // the Hann main lobe is wider than a semitone, so bass is read via harmonics.
+        let mut bin_pc: Vec<(usize, u8, f32)> = Vec::new();
+        for k in 1..bins {
+            let f = stft.bin_freq(k, sample_rate);
+            if !(100.0..=5_000.0).contains(&f) {
+                continue;
+            }
+            let midi = 69.0 + 12.0 * (f / 440.0).log2();
+            let nearest = midi.round();
+            // Only count bins within ±0.35 semitone of a note centre.
+            if (midi - nearest).abs() > 0.35 {
+                continue;
+            }
+            let pc = ((nearest as i32).rem_euclid(12)) as u8;
+            // Flat up to 2 kHz, then roll off (upper harmonics confuse the result).
+            let weight = if f < 2_000.0 { 1.0 } else { 1.0 / (1.0 + ((f - 2_000.0) / 1_500.0).powi(2)) };
+            bin_pc.push((k, pc, weight));
         }
-        let midi = 69.0 + 12.0 * (f / 440.0).log2();
-        let nearest = midi.round();
-        // Only count bins within ±0.35 semitone of a note centre.
-        if (midi - nearest).abs() > 0.35 {
-            continue;
+        Self { chroma: [0.0; 12], frames: Frames::new(FFT_SIZE, HOP), stft, mags: vec![0.0; bins], bin_pc }
+    }
+
+    pub(crate) fn push(&mut self, mono: &[f32]) {
+        let Self { chroma, frames, stft, mags, bin_pc } = self;
+        // A full-scale sine yields a peak magnitude of ~N/4 with a Hann window.
+        let norm = 4.0 / FFT_SIZE as f32;
+        frames.push(mono, |frame| {
+            stft.magnitudes(frame, mags);
+            for &(k, pc, w) in bin_pc.iter() {
+                // Mild log compression: loud notes still dominate, noise doesn't.
+                chroma[pc as usize] += (1.0 + 10.0 * mags[k] * norm).ln() * w;
+            }
+        });
+    }
+
+    pub(crate) fn finish(self) -> [f32; 12] {
+        let mut chroma = self.chroma;
+        let max = chroma.iter().cloned().fold(0.0f32, f32::max);
+        if max > 0.0 {
+            chroma.iter_mut().for_each(|c| *c /= max);
         }
-        let pc = ((nearest as i32).rem_euclid(12)) as u8;
-        // Flat up to 2 kHz, then roll off (upper harmonics confuse the result).
-        let weight = if f < 2_000.0 { 1.0 } else { 1.0 / (1.0 + ((f - 2_000.0) / 1_500.0).powi(2)) };
-        bin_pc.push((k, pc, weight));
+        chroma
     }
-    // A full-scale sine yields a peak magnitude of ~N/4 with a Hann window.
-    let norm = 4.0 / FFT_SIZE as f32;
-    let n_frames = (mono.len() - FFT_SIZE) / HOP + 1;
-    for fidx in 0..n_frames {
-        let start = fidx * HOP;
-        stft.magnitudes(&mono[start..start + FFT_SIZE], &mut mags);
-        for &(k, pc, w) in &bin_pc {
-            // Mild log compression: loud notes still dominate, noise doesn't.
-            chroma[pc as usize] += (1.0 + 10.0 * mags[k] * norm).ln() * w;
-        }
-    }
-    let max = chroma.iter().cloned().fold(0.0f32, f32::max);
-    if max > 0.0 {
-        chroma.iter_mut().for_each(|c| *c /= max);
-    }
-    chroma
 }
 
 /// Pearson correlation between two 12-vectors.

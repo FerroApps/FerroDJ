@@ -11,7 +11,7 @@
 //! Dance music almost always has a fixed tempo, so a single BPM + first-beat anchor
 //! (a rigid beat grid) is what DJ software needs for sync, loops and quantise.
 
-use crate::stft::Stft;
+use crate::stft::{Frames, Stft};
 
 /// Minimum confidence for a BPM to be reported.
 pub const MIN_CONFIDENCE: f32 = 0.08;
@@ -44,54 +44,87 @@ impl Default for BpmResult {
 
 /// Compute the onset-strength envelope at `sample_rate / HOP` frames per second.
 pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> (Vec<f32>, f32) {
-    let fps = sample_rate as f32 / HOP as f32;
-    if mono.len() < FFT_SIZE * 2 {
-        return (Vec::new(), fps);
-    }
-    let mut stft = Stft::new(FFT_SIZE);
-    let bins = stft.bins();
-    // Only look up to ~11 kHz: hi-hats live there, everything above is noise.
-    let max_bin = ((11_000.0 / sample_rate as f32) * FFT_SIZE as f32) as usize;
-    let max_bin = max_bin.min(bins);
-    let mut prev = vec![0.0f32; bins];
-    let mut cur = vec![0.0f32; bins];
-    let n_frames = (mono.len() - FFT_SIZE) / HOP + 1;
-    let mut env = Vec::with_capacity(n_frames);
-    for f in 0..n_frames {
-        let start = f * HOP;
-        stft.magnitudes(&mono[start..start + FFT_SIZE], &mut cur);
-        let mut flux = 0.0f32;
-        for k in 1..max_bin {
-            let a = (1.0 + 100.0 * cur[k]).ln();
-            let b = (1.0 + 100.0 * prev[k]).ln();
-            let d = a - b;
-            if d > 0.0 {
-                flux += d;
-            }
+    let mut o = OnsetEnvelope::new(sample_rate);
+    o.push(mono);
+    o.finish()
+}
+
+/// [`onset_envelope`] of a signal that arrives in pieces.
+pub(crate) struct OnsetEnvelope {
+    fps: f32,
+    frames: Frames,
+    samples: usize,
+    stft: Stft,
+    /// Bins `1..max_bin` count.
+    max_bin: usize,
+    prev: Vec<f32>,
+    cur: Vec<f32>,
+    env: Vec<f32>,
+}
+
+impl OnsetEnvelope {
+    pub(crate) fn new(sample_rate: u32) -> Self {
+        let stft = Stft::new(FFT_SIZE);
+        let bins = stft.bins();
+        // Only look up to ~11 kHz: hi-hats live there, everything above is noise.
+        let max_bin = ((11_000.0 / sample_rate as f32) * FFT_SIZE as f32) as usize;
+        Self {
+            fps: sample_rate as f32 / HOP as f32,
+            frames: Frames::new(FFT_SIZE, HOP),
+            samples: 0,
+            stft,
+            max_bin: max_bin.min(bins),
+            prev: vec![0.0; bins],
+            cur: vec![0.0; bins],
+            env: Vec::new(),
         }
-        env.push(flux);
-        std::mem::swap(&mut prev, &mut cur);
     }
-    // Local mean subtraction (~0.5 s window) and rectification.
-    let win = (fps * 0.5) as usize | 1;
-    let half = win / 2;
-    let mut out = vec![0.0f32; env.len()];
-    let mut prefix = vec![0.0f64; env.len() + 1];
-    for (i, v) in env.iter().enumerate() {
-        prefix[i + 1] = prefix[i] + *v as f64;
+
+    pub(crate) fn push(&mut self, mono: &[f32]) {
+        let Self { frames, stft, max_bin, prev, cur, env, .. } = self;
+        self.samples += mono.len();
+        frames.push(mono, |frame| {
+            stft.magnitudes(frame, cur);
+            let mut flux = 0.0f32;
+            for k in 1..*max_bin {
+                let a = (1.0 + 100.0 * cur[k]).ln();
+                let b = (1.0 + 100.0 * prev[k]).ln();
+                let d = a - b;
+                if d > 0.0 {
+                    flux += d;
+                }
+            }
+            env.push(flux);
+            std::mem::swap(prev, cur);
+        });
     }
-    for i in 0..env.len() {
-        let lo = i.saturating_sub(half);
-        let hi = (i + half + 1).min(env.len());
-        let mean = ((prefix[hi] - prefix[lo]) / (hi - lo) as f64) as f32;
-        out[i] = (env[i] - mean).max(0.0);
+
+    pub(crate) fn finish(self) -> (Vec<f32>, f32) {
+        let Self { fps, env, samples, .. } = self;
+        if samples < FFT_SIZE * 2 {
+            return (Vec::new(), fps);
+        }
+        // Local mean subtraction (~0.5 s window) and rectification.
+        let win = (fps * 0.5) as usize | 1;
+        let half = win / 2;
+        let mut out = vec![0.0f32; env.len()];
+        let mut prefix = vec![0.0f64; env.len() + 1];
+        for (i, v) in env.iter().enumerate() {
+            prefix[i + 1] = prefix[i] + *v as f64;
+        }
+        for i in 0..env.len() {
+            let lo = i.saturating_sub(half);
+            let hi = (i + half + 1).min(env.len());
+            let mean = ((prefix[hi] - prefix[lo]) / (hi - lo) as f64) as f32;
+            out[i] = (env[i] - mean).max(0.0);
+        }
+        // Normalise.
+        let max = out.iter().cloned().fold(0.0f32, f32::max);
+        if max > 0.0 {
+            out.iter_mut().for_each(|v| *v /= max);
+        }
+        (out, fps)
     }
-    // Normalise.
-    let max = out.iter().cloned().fold(0.0f32, f32::max);
-    if max > 0.0 {
-        out.iter_mut().for_each(|v| *v /= max);
-    }
-    (out, fps)
 }
 
 /// Detect tempo and beat phase of a mono signal.

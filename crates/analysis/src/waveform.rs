@@ -74,50 +74,75 @@ fn compress(rms: f32) -> u8 {
 
 /// Build a waveform overview from interleaved stereo samples.
 pub fn summarize(stereo: &[f32], sample_rate: u32, bins_per_second: u32) -> WaveformSummary {
-    let frames = stereo.len() / 2;
-    let bin_frames = (sample_rate / bins_per_second.max(1)).max(1) as usize;
-    let n_bins = frames.div_ceil(bin_frames);
-    let sr = sample_rate as f32;
+    let mut s = Summarizer::new(sample_rate, bins_per_second);
+    s.push(stereo);
+    s.finish()
+}
 
-    let mut lp = Biquad::new(BiquadCoeffs::compute(FilterType::LowPass, sr, 250.0, 0.707));
-    let mut hp = Biquad::new(BiquadCoeffs::compute(FilterType::HighPass, sr, 4_000.0, 0.707));
-    let mut mid_lp = Biquad::new(BiquadCoeffs::compute(FilterType::LowPass, sr, 4_000.0, 0.707));
-    let mut mid_hp = Biquad::new(BiquadCoeffs::compute(FilterType::HighPass, sr, 250.0, 0.707));
+/// [`summarize`] for audio that arrives in pieces of whole frames.
+pub(crate) struct Summarizer {
+    bin_frames: usize,
+    lp: Biquad,
+    hp: Biquad,
+    mid_lp: Biquad,
+    mid_hp: Biquad,
+    /// The bin being filled: its frames so far, energy per band and peak.
+    n: usize,
+    sum: [f32; 3],
+    peak: f32,
+    out: WaveformSummary,
+}
 
-    let mut out = WaveformSummary {
-        bins_per_second,
-        low: Vec::with_capacity(n_bins),
-        mid: Vec::with_capacity(n_bins),
-        high: Vec::with_capacity(n_bins),
-        peak: Vec::with_capacity(n_bins),
-    };
-
-    for bin in 0..n_bins {
-        let start = bin * bin_frames;
-        let end = ((bin + 1) * bin_frames).min(frames);
-        let mut sl = 0.0f32;
-        let mut sm = 0.0f32;
-        let mut sh = 0.0f32;
-        let mut peak = 0.0f32;
-        for f in start..end {
-            let l = stereo[f * 2];
-            let r = stereo[f * 2 + 1];
-            let m = 0.5 * (l + r);
-            peak = peak.max(l.abs()).max(r.abs());
-            let lo = lp.tick(0, m);
-            let hi = hp.tick(0, m);
-            let md = mid_hp.tick(0, mid_lp.tick(0, m));
-            sl += lo * lo;
-            sm += md * md;
-            sh += hi * hi;
+impl Summarizer {
+    pub(crate) fn new(sample_rate: u32, bins_per_second: u32) -> Self {
+        let sr = sample_rate as f32;
+        let filter = |kind, freq| Biquad::new(BiquadCoeffs::compute(kind, sr, freq, 0.707));
+        Self {
+            bin_frames: (sample_rate / bins_per_second.max(1)).max(1) as usize,
+            lp: filter(FilterType::LowPass, 250.0),
+            hp: filter(FilterType::HighPass, 4_000.0),
+            mid_lp: filter(FilterType::LowPass, 4_000.0),
+            mid_hp: filter(FilterType::HighPass, 250.0),
+            n: 0,
+            sum: [0.0; 3],
+            peak: 0.0,
+            out: WaveformSummary { bins_per_second, ..WaveformSummary::default() },
         }
-        let n = (end - start).max(1) as f32;
-        out.low.push(compress((sl / n).sqrt() * 1.6));
-        out.mid.push(compress((sm / n).sqrt() * 1.6));
-        out.high.push(compress((sh / n).sqrt() * 2.2));
-        out.peak.push((peak.clamp(0.0, 1.0) * 255.0).round() as u8);
     }
-    out
+
+    pub(crate) fn push(&mut self, stereo: &[f32]) {
+        for [l, r] in stereo.as_chunks::<2>().0 {
+            let m = 0.5 * (l + r);
+            self.peak = self.peak.max(l.abs()).max(r.abs());
+            let lo = self.lp.tick(0, m);
+            let hi = self.hp.tick(0, m);
+            let md = self.mid_hp.tick(0, self.mid_lp.tick(0, m));
+            self.sum[0] += lo * lo;
+            self.sum[1] += md * md;
+            self.sum[2] += hi * hi;
+            self.n += 1;
+            if self.n == self.bin_frames {
+                self.end_bin();
+            }
+        }
+    }
+
+    fn end_bin(&mut self) {
+        let n = self.n as f32;
+        let [lo, mid, hi] = self.sum;
+        self.out.low.push(compress((lo / n).sqrt() * 1.6));
+        self.out.mid.push(compress((mid / n).sqrt() * 1.6));
+        self.out.high.push(compress((hi / n).sqrt() * 2.2));
+        self.out.peak.push((self.peak.clamp(0.0, 1.0) * 255.0).round() as u8);
+        (self.n, self.sum, self.peak) = (0, [0.0; 3], 0.0);
+    }
+
+    pub(crate) fn finish(mut self) -> WaveformSummary {
+        if self.n > 0 {
+            self.end_bin();
+        }
+        self.out
+    }
 }
 
 #[cfg(test)]

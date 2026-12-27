@@ -11,8 +11,8 @@
 //! empty mount point of an unplugged drive), is reported offline and nothing under it changes.
 //!
 //! After indexing, tracks that still need analysis are analysed on a small thread pool
-//! ([`analysis_threads`]) and within a memory budget ([`ANALYSIS_MEMORY`]): a whole track is
-//! decoded into memory to be analysed, so a folder of long mixes would otherwise fill the RAM.
+//! ([`analysis_threads`]) and within a memory budget ([`ANALYSIS_MEMORY`]). Audio is
+//! analysed block by block, but what is kept per second of it still adds up over very long mixes.
 
 use crate::db::Library;
 use crate::folders::{is_under, same_recording, Change, Known, Pending};
@@ -38,8 +38,9 @@ const PAGE: usize = 2_000;
 const ANALYSIS_MEMORY: u64 = 1 << 30;
 /// Most analysis threads, however many cores there are.
 const MAX_ANALYSIS_THREADS: usize = 4;
-/// Memory per second of audio under analysis: 48 kHz `f32`, the stereo samples and a mono copy.
-const BYTES_PER_SECOND: u64 = 48_000 * 3 * 4;
+/// Memory per second of audio under analysis: mostly the 11 kHz `f32` signal kept to find the bars
+/// (measured: about 255 MB for an hour).
+const BYTES_PER_SECOND: u64 = 80_000;
 /// Memory per byte of a file whose duration is not known: a low-bitrate file (64 kbit/s).
 const BYTES_PER_FILE_BYTE: u64 = BYTES_PER_SECOND / 8_000;
 

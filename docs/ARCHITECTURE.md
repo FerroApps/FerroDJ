@@ -159,6 +159,10 @@ be reversed and the direct Symphonia dependency dropped.
 
 ## Analysis
 
+`analyze_file` pushes decoded audio through every analysis below in blocks of about six seconds, so a long
+mix is never whole in memory: each one keeps its own state between blocks (`Analyzer`), and the result does
+not depend on how the audio is cut.
+
 * **Onset envelope** – log-compressed spectral flux, STFT 1024 / hop 512, local-mean subtraction.
 * **Tempo** – autocorrelation over 60–200 BPM with 2× harmonic support and a log-normal prior centred on
   128 BPM (resolves the 87/174 ambiguity the DJ-conventional way), parabolic peak refinement, then a fine

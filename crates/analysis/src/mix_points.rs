@@ -131,27 +131,75 @@ impl MixPoints {
     }
 }
 
-/// Level in dB of each [`WINDOW_SECS`] window of `samples` (`channels` interleaved, downmixed).
-fn window_levels(samples: &[f32], channels: usize, sample_rate: u32) -> (Vec<f32>, usize) {
-    let win = ((f64::from(sample_rate) * WINDOW_SECS).round() as usize).max(1);
-    let ch = channels.max(1);
-    let scale = 1.0 / ch as f64;
-    let levels = samples
-        .chunks(win * ch)
-        .map(|c| {
-            let frames = c.chunks_exact(ch);
-            let n = frames.len().max(1);
-            let power = frames
-                .map(|f| {
-                    let m = f.iter().map(|s| f64::from(*s)).sum::<f64>() * scale;
-                    m * m
-                })
-                .sum::<f64>()
-                / n as f64;
-            power_db(power)
-        })
-        .collect();
-    (levels, win)
+/// Level in dB of each [`WINDOW_SECS`] window of samples that arrive in pieces of whole frames
+/// (`channels` interleaved, downmixed).
+pub(crate) struct Levels {
+    sample_rate: u32,
+    channels: usize,
+    /// Frames per window.
+    win: usize,
+    /// The window being filled: its power sum and frames.
+    power: f64,
+    n: usize,
+    frames: usize,
+    levels: Vec<f32>,
+}
+
+impl Levels {
+    pub(crate) fn new(channels: usize, sample_rate: u32) -> Self {
+        let win = ((f64::from(sample_rate) * WINDOW_SECS).round() as usize).max(1);
+        Self { sample_rate, channels: channels.max(1), win, power: 0.0, n: 0, frames: 0, levels: Vec::new() }
+    }
+
+    pub(crate) fn push(&mut self, samples: &[f32]) {
+        let scale = 1.0 / self.channels as f64;
+        for f in samples.chunks_exact(self.channels) {
+            let m = f.iter().map(|s| f64::from(*s)).sum::<f64>() * scale;
+            self.power += m * m;
+            self.n += 1;
+            self.frames += 1;
+            if self.n == self.win {
+                self.end_window();
+            }
+        }
+    }
+
+    fn end_window(&mut self) {
+        self.levels.push(power_db(self.power / self.n as f64));
+        (self.power, self.n) = (0.0, 0);
+    }
+
+    /// The mix points, aligned to `grid` when there is one. `None` for silence or too few samples.
+    pub(crate) fn finish(mut self, grid: Option<&TempoMap>) -> Option<MixPoints> {
+        if self.sample_rate == 0 || self.frames == 0 {
+            return None;
+        }
+        if self.n > 0 {
+            self.end_window();
+        }
+        let levels = self.levels;
+        let win_secs = self.win as f64 / f64::from(self.sample_rate);
+        let sounding: Vec<f32> = levels.iter().copied().filter(|l| *l > SILENCE_DBFS).collect();
+        let loud = percentile(&sounding, LOUD_PERCENTILE)?;
+        let thr = (loud - RELATIVE_DB).max(FLOOR_DBFS);
+        let first = (0..levels.len()).find(|&i| audible_run(&levels, i, thr, false))?;
+        let last = (0..levels.len()).rev().find(|&i| audible_run(&levels, i, thr, true))?;
+        if last < first {
+            return None;
+        }
+        let total = self.frames as f64 / f64::from(self.sample_rate);
+        let audible_start = first as f64 * win_secs;
+        let audible_end = ((last + 1) as f64 * win_secs).min(total);
+        let fade_out_start = fade_out(&levels, first, last, win_secs);
+        let points = MixPoints {
+            audible_start,
+            audible_end,
+            fade_out_start,
+            mix_in: audible_start,
+            mix_out: audible_end,
+        };
+        points.sanitised().map(|p| p.aligned(grid))
+    }
 }
 
 fn power_db(power: f64) -> f32 {
@@ -193,27 +241,9 @@ pub fn detect_interleaved(
     sample_rate: u32,
     grid: Option<&TempoMap>,
 ) -> Option<MixPoints> {
-    let ch = channels.max(1);
-    if sample_rate == 0 || samples.len() < ch {
-        return None;
-    }
-    let (levels, win) = window_levels(samples, ch, sample_rate);
-    let win_secs = win as f64 / f64::from(sample_rate);
-    let sounding: Vec<f32> = levels.iter().copied().filter(|l| *l > SILENCE_DBFS).collect();
-    let loud = percentile(&sounding, LOUD_PERCENTILE)?;
-    let thr = (loud - RELATIVE_DB).max(FLOOR_DBFS);
-    let first = (0..levels.len()).find(|&i| audible_run(&levels, i, thr, false))?;
-    let last = (0..levels.len()).rev().find(|&i| audible_run(&levels, i, thr, true))?;
-    if last < first {
-        return None;
-    }
-    let total = (samples.len() / ch) as f64 / f64::from(sample_rate);
-    let audible_start = first as f64 * win_secs;
-    let audible_end = ((last + 1) as f64 * win_secs).min(total);
-    let fade_out_start = fade_out(&levels, first, last, win_secs);
-    let points =
-        MixPoints { audible_start, audible_end, fade_out_start, mix_in: audible_start, mix_out: audible_end };
-    points.sanitised().map(|p| p.aligned(grid))
+    let mut levels = Levels::new(channels, sample_rate);
+    levels.push(samples);
+    levels.finish(grid)
 }
 
 /// Where the level leaves the body of the track and keeps falling to the audible end.
