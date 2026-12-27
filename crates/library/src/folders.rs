@@ -119,6 +119,17 @@ pub(crate) struct Known {
     pub video_probed: bool,
 }
 
+/// A track waiting for analysis.
+#[derive(Debug, Clone)]
+pub(crate) struct Pending {
+    pub id: i64,
+    pub path: String,
+    pub size: u64,
+    pub mtime: i64,
+    /// From the file's audio properties; 0 when they are not known.
+    pub duration_secs: f64,
+}
+
 /// A missing track the scanner may relink to a new file.
 #[derive(Debug, Clone)]
 pub(crate) struct MissingTrack {
@@ -307,13 +318,21 @@ impl Library {
             .optional()?)
     }
 
-    /// Present tracks that still need analysis, newest first: `(id, path, size, mtime)`.
-    pub(crate) fn pending_analysis(&self) -> Result<Vec<(i64, String, u64, i64)>> {
+    /// Present tracks that still need analysis, newest first.
+    pub(crate) fn pending_analysis(&self) -> Result<Vec<Pending>> {
         let mut st = self.conn.prepare(
-            "SELECT id, path, file_size, mtime FROM tracks WHERE analyzed = 0 AND missing = 0 ORDER BY added DESC",
+            "SELECT id, path, file_size, mtime, duration FROM tracks
+             WHERE analyzed = 0 AND missing = 0 ORDER BY added DESC",
         )?;
-        let rows =
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)?.max(0) as u64, r.get(3)?)))?;
+        let rows = st.query_map([], |r| {
+            Ok(Pending {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                size: r.get::<_, i64>(2)?.max(0) as u64,
+                mtime: r.get(3)?,
+                duration_secs: r.get(4)?,
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 

@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod budget;
 pub mod build_info;
 pub mod db;
 pub mod folders; // Library folders: missing tracks, relinking, folder tree

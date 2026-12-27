@@ -48,8 +48,10 @@ hundredth (tag reading dominates on real files). Progress (files seen, new, chan
 missing, back, moved) is in the status bar, in `library.state` (`last_scan`) and in
 `djcraft-cli scan`'s output.
 
-After indexing, tracks that need it are analysed (tempo, beat grid, key, loudness, waveform) on a
-thread pool with every core but one, so the audio thread and the window always have a core. A
+After indexing, tracks that need it are analysed (tempo, beat grid, key, loudness, waveform) in the
+background on half the cores, at most four, so the computer stays usable. A track is decoded whole
+to be analysed (about 2 GB per hour of audio), so tracks are analysed together only while their
+estimated total stays under 1 GiB; a longer one is analysed alone. A
 file that changes while it is analysed is analysed again at the next scan; a deck that loads a
 file whose size or modification time no longer match the database analyses it again instead of
 using the stored analysis.
