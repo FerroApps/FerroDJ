@@ -35,4 +35,4 @@ fix/*  ─┴─► development ──(release PR)──► main
   `main` bumps Z. Every bump on `main` is tagged `vX.Y.Z`. X is only bumped by hand, in a PR that
   edits the files listed in `.github/version-files`. Never change the version otherwise, and leave
   `version-bot` commits alone.
-- Packages: `.github/workflows/release.yml` builds the Linux x86_64 tarball (`djcraft` and `djcraft-cli`) on every `vX.Y.Z` tag (every merge into `main`) and attaches it to the release.
+- Packages: `.github/workflows/release.yml` builds, on every `vX.Y.Z` tag (every merge into `main`), the Linux x86_64 tarball and the Windows x64/arm64 MSI + portable zip (`packaging/windows/package.ps1`, unsigned without the `WINDOWS_CERTIFICATE` secrets), plus `SHA256SUMS.txt`, and attaches them to the release. A manual run (`workflow_dispatch`) builds them as artifacts without publishing.
