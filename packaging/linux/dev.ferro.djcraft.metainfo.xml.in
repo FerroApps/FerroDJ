@@ -27,8 +27,8 @@
   <icon type="stock">dev.ferro.djcraft</icon>
   <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where the release builds): no
        vcs-browser. -->
-  <url type="homepage">https://github.com/FerroApps/DjCraft</url>
-  <url type="bugtracker">https://github.com/FerroApps/DjCraft/issues</url>
+  <url type="homepage">https://github.com/FerroApps/FerroDJ</url>
+  <url type="bugtracker">https://github.com/FerroApps/FerroDJ/issues</url>
   <categories>
     <category>AudioVideo</category>
     <category>Audio</category>
@@ -42,7 +42,7 @@
   <screenshots>
     <screenshot type="default">
       <caption>Two decks with waveforms, the mixer and the track library</caption>
-      <image type="source" width="1600" height="920">https://raw.githubusercontent.com/Dasemu/DjCraft/main/docs/images/djcraft.png</image>
+      <image type="source" width="1600" height="920">https://raw.githubusercontent.com/FerroApps/FerroDJ/main/docs/images/djcraft.png</image>
     </screenshot>
   </screenshots>
   <branding>

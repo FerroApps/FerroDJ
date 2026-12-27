@@ -14,9 +14,9 @@
 
     <Icon Id="DjcraftIcon.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="DjcraftIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/FerroApps/DjCraft" />
-    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/FerroApps/DjCraft/releases" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/FerroApps/DjCraft/issues" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/FerroApps/FerroDJ" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/FerroApps/FerroDJ/releases" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/FerroApps/FerroDJ/issues" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="CraftSuiteFolder" Name="FerroApps">

@@ -5,7 +5,7 @@
 - DjCraft is now part of FerroApps instead of the ArtCraft family: application id
   `dev.ferro.djcraft` (macOS and Windows move the old settings and library folders on first start;
   Linux keeps `~/.config/djcraft`), Windows installs under `FerroApps\DjCraft`, links point to
-  `FerroApps/DjCraft`, and `AGENTS.md` holds DjCraft's own rules.
+  `FerroApps/FerroDJ`, and `AGENTS.md` holds DjCraft's own rules.
 - ArtCraft suite conventions: `apps/` + `crates/<name>` layout, MIT OR Apache-2.0, shared rules in
   `AGENTS.md`, shared CI and release workflows, `cargo xtask`, application id `ai.storyteller.djcraft`.
   The settings folder moved; minimum Rust is 1.95 (the craft-libs crates need it).

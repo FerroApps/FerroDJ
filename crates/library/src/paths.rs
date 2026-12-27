@@ -15,7 +15,7 @@ fn project_dirs() -> Option<directories::ProjectDirs> {
     directories::ProjectDirs::from("dev", "ferro", "DjCraft")
 }
 
-/// The folders of releases up to 1.0.x, under the old `ai.storyteller` id. Same as the new ones on
+/// The folders of releases up to 1.1.x, under the old `ai.storyteller` id. Same as the new ones on
 /// Linux; different on macOS and Windows, where [`adopt_legacy`] moves them on first use.
 fn legacy_project_dirs() -> Option<directories::ProjectDirs> {
     directories::ProjectDirs::from("ai", "storyteller", "DjCraft")

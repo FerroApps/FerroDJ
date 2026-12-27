@@ -99,7 +99,7 @@ function Invoke-Sign([string[]] $Files) {
   if ($env:CRAFT_SIGN_SCRIPT) {
     & $env:CRAFT_SIGN_SCRIPT @Files
   } else {
-    & (Join-Path $PSScriptRoot 'sign.ps1') -ProductName 'DjCraft' -ProductUrl 'https://github.com/FerroApps/DjCraft' @Files
+    & (Join-Path $PSScriptRoot 'sign.ps1') -ProductName 'DjCraft' -ProductUrl 'https://github.com/FerroApps/FerroDJ' @Files
   }
 }
 

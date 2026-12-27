@@ -112,12 +112,12 @@ and shows a focus ring; changes are announced. Not yet tested with a real screen
 ## Install
 
 Pre-built binaries for Windows, macOS (Intel + Apple Silicon) and Linux are published on the
-[Releases](https://github.com/FerroApps/DjCraft/releases) page.
+[Releases](https://github.com/FerroApps/FerroDJ/releases) page.
 
 ### Build from source
 
 ```bash
-git clone https://github.com/FerroApps/DjCraft.git
+git clone https://github.com/FerroApps/FerroDJ.git
 cd DjCraft
 cargo build --release
 ./target/release/djcraft          # the desktop app

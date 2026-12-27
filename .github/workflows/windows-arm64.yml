@@ -31,5 +31,5 @@ jobs:
       app-name: djcraft
       app-dir: DjCraft
       app-title: DjCraft
-      install-relative-path: Programs/FerroApps/DjCraft
+      install-relative-path: Programs/FerroApps/FerroDJ
       install-scope: perUser

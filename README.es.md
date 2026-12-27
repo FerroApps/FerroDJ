@@ -103,12 +103,12 @@ acceso a ficheros limitado a las carpetas que indiques. Ver [docs/automation.md]
 ## Instalación
 
 Binarios para Windows, macOS (Intel y Apple Silicon) y Linux en la página de
-[Releases](https://github.com/FerroApps/DjCraft/releases).
+[Releases](https://github.com/FerroApps/FerroDJ/releases).
 
 ### Compilar desde el código
 
 ```bash
-git clone https://github.com/FerroApps/DjCraft.git
+git clone https://github.com/FerroApps/FerroDJ.git
 cd DjCraft
 cargo build --release
 ./target/release/djcraft          # la aplicación de escritorio

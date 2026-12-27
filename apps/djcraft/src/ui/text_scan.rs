@@ -60,8 +60,8 @@ pub const ALLOWED: [(&str, &str); 14] = [
     ("s", "unit symbol (second)"),
     ("DjCraft", "the product name"),
     ("x", "multiplication sign in ratios (2x)"),
-    ("https://github.com/FerroApps/DjCraft", "web address"),
-    ("github.com/FerroApps/DjCraft", "web address"),
+    ("https://github.com/FerroApps/FerroDJ", "web address"),
+    ("github.com/FerroApps/FerroDJ", "web address"),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
