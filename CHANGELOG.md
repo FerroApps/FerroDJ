@@ -15,6 +15,8 @@
 - Beat grid editor, memory cues and saved loops with labels and colours, pad modes.
 - Smart playlists; import from Rekordbox XML, iTunes XML, Serato crates and M3U; M3U8 export.
 - Queue and automix.
+- Tracks longer than 20 minutes are separated into stems only when asked (**Separate stems** on the deck):
+  the stems of an hour take about 2 GB of memory. Ejecting a track stops its separation.
 - Live streaming to Icecast (Ogg Vorbis).
 - MIDI output feedback for controller LEDs and meters.
 - Timecode control (relative mode) and input pass-through.

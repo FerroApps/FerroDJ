@@ -668,6 +668,7 @@ impl Session {
         self.save_deck_cues(d);
         self.send(Command::Eject(d));
         grid::on_eject(self, d);
+        stems::on_eject(self, d);
         let ui = &mut self.decks[d];
         ui.title.clear();
         ui.artist.clear();

@@ -83,9 +83,9 @@ sample rate and on another device's clock. See [docs/DVS.md](docs/DVS.md)
 output. Linux only for now; Windows and macOS say so instead of showing an empty list. See
 [docs/HID.md](docs/HID.md)
 
-**Stems** — vocals, drums, bass and other separated on load, with per-stem gain, mute and solo and
-one-press acapella / instrumental, and **per-stem effects**: route any FX slot to chosen stems only and
-filter each stem. The separation is signal processing, not a neural model, so expect
+**Stems** — vocals, drums, bass and other separated on load (on request over 20 minutes), with per-stem
+gain, mute and solo and one-press acapella / instrumental, and **per-stem effects**: route any FX slot to
+chosen stems only and filter each stem. The separation is signal processing, not a neural model, so expect
 bleed between stems. See [docs/STEMS.md](docs/STEMS.md)
 
 **Plugin effects** — CLAP effect plugins in any FX slot; a plugin that fails is bypassed, not fatal.

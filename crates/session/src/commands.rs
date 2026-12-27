@@ -1755,6 +1755,19 @@ pub static COMMANDS: &[CommandSpec<Session>] = &[
         },
     },
     CommandSpec {
+        id: "deck.stem.separate",
+        label: "Separate stems",
+        help: "Separate the deck's track into stems now. Tracks up to 20 minutes are separated by themselves when they load; longer ones wait for this (status `on_request`), because stems take about 2 GB of memory per hour.",
+        params: &[DECK],
+        effect: Effect::Changes,
+        enabled: always,
+        run: |s, a| {
+            let d = a.deck("deck")?;
+            crate::stems::separate(s, d)?;
+            Ok(crate::stems::inspect(s, d))
+        },
+    },
+    CommandSpec {
         id: "deck.stem.state",
         label: "Stem state",
         help: "Separation status and the stem controls of a deck.",
@@ -1766,7 +1779,7 @@ pub static COMMANDS: &[CommandSpec<Session>] = &[
     CommandSpec {
         id: "stems.enable",
         label: "Stem separation",
-        help: "Separate loaded tracks into stems (toggles unless `on` is given); applies to the next load.",
+        help: "Separate loaded tracks of up to 20 minutes into stems, longer ones on request (toggles unless `on` is given); applies to the next load.",
         params: &[ON],
         effect: Effect::Changes,
         enabled: always,

@@ -857,6 +857,7 @@
 #	Loading…	
 #	Load…	
 #	Lock-free real-time engine · WSOLA key lock · BPM & key analysis · MIDI learn	
+#	Long tracks are separated only when you ask, because it takes about {size} MB of memory.	
 #	longest wait (default 600)	
 #	Look for audio input devices (for timecode control) again.	
 #	Look for MIDI input devices again.	
@@ -1079,6 +1080,7 @@
 #@msg	no track is selected in the library	
 #	No track loaded	
 #	No track loaded — drag a track here or press Enter	
+#@msg	no track on deck {deck}	
 #@msg	no track with id {id}	
 #@msg	no track with id {id} in the library	
 #	No tracks match	
@@ -1436,8 +1438,11 @@
 #	Send every FX slot of a deck back to the whole signal and switch the stem filters off (mutes, solos and levels stay).	
 #	Send the channel to the headphones.	
 #	send the on-air track's title	
-#	Separate loaded tracks into stems (toggles unless `on` is given); applies to the next load.	
 #	Separate loaded tracks into vocals, drums, bass and other	
+#	Separate loaded tracks of up to 20 minutes into stems, longer ones on request (toggles unless `on` is given); applies to the next load.	
+#	Separate stems	
+#	Separate stems, deck {deck}	
+#	Separate the deck's track into stems now. Tracks up to 20 minutes are separated by themselves when they load; longer ones wait for this (status `on_request`), because stems take about 2 GB of memory per hour.	
 #	Separated tracks are kept here so each file is separated once. 0 turns caching off.	
 #	separating {percent}%	
 #	Separation status and the stem controls of a deck.	
@@ -1573,6 +1578,7 @@
 #	Stem level	
 #@msg	Stem routing is inactive until the stems are ready; the effects process the whole deck signal.	
 #	Stem separation	
+#@msg	stem separation is switched off in the settings	
 #	Stem state	
 #	Stems	
 #	Stems are estimated with signal processing (no trained model): expect parts of one instrument in another stem. See docs/STEMS.md.	
@@ -1789,6 +1795,7 @@
 #	track time; default: the playhead	
 #	Tracks	
 #	Tracks further apart in tempo are not synced: they are joined by a short crossfade	
+#	Tracks longer than {minutes} minutes wait for the "Separate stems" button on the deck.	
 #	Transition	
 #	Transition length	
 #	Transition start	

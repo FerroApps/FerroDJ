@@ -67,6 +67,10 @@ pub fn strip(app: &mut DjCraftApp, ui: &mut egui::Ui, d: usize, accent: Color32)
             }
             return;
         }
+        DeckStems::OnRequest if !ready => {
+            on_request(app, ui, d, st.frames.get() / app.sample_rate() as f64);
+            return;
+        }
         _ if !ready => return,
         _ => {}
     }
@@ -183,6 +187,25 @@ pub fn strip(app: &mut DjCraftApp, ui: &mut egui::Ui, d: usize, accent: Color32)
     });
 }
 
+/// A long track: a button that starts the separation.
+fn on_request(app: &mut DjCraftApp, ui: &mut egui::Ui, d: usize, secs: f64) {
+    ui.horizontal(|ui| {
+        let size = crate::stems::memory_bytes(secs, app.sample_rate()) as f64 / (1024.0 * 1024.0);
+        if ui
+            .small_button(tr("Separate stems"))
+            .named(&trf!("Separate stems, deck {deck}", deck = crate::app::deck_letter(d)))
+            .on_hover_text(trf!(
+                "Long tracks are separated only when you ask, because it takes about {size} MB of memory.",
+                size = format!("{size:.0}")
+            ))
+            .clicked()
+        {
+            app.run("deck.stem.separate", json!({"deck": d + 1}));
+        }
+        super::stem_fx::waiting_note(app, ui, d);
+    });
+}
+
 /// One row: a toggle per stem (lit = audible, click = mute) and the two presets.
 fn one_line(app: &mut DjCraftApp, ui: &mut egui::Ui, d: usize, accent: Color32) {
     let ctl = app.decks[d].stems.clone();
@@ -264,6 +287,14 @@ pub fn settings_section(app: &mut DjCraftApp, ui: &mut egui::Ui) {
         RichText::new(trf!(
             "Memory: about {size} MB per minute of track per deck, on top of the track itself.",
             size = format!("{per_min:.0}")
+        ))
+        .small()
+        .color(theme::tokens().dim),
+    );
+    ui.label(
+        RichText::new(trf!(
+            "Tracks longer than {minutes} minutes wait for the \"Separate stems\" button on the deck.",
+            minutes = format!("{:.0}", crate::stems::AUTO_MAX_SECS / 60.0)
         ))
         .small()
         .color(theme::tokens().dim),
