@@ -1,17 +1,21 @@
 name: Release
 
-# Every bump on main is tagged vX.Y.Z by version.yml; each tag builds the package and
-# publishes it as a release (GitHub Releases or Gitea Releases).
+# Every bump on main is tagged vX.Y.Z by version.yml; each tag builds the packages and
+# publishes them as a release (GitHub Releases or Gitea Releases):
+#   Linux x86_64 tarball, and the Windows x64 and arm64 MSI + portable zip
+#   (packaging/windows/package.ps1; unsigned unless the WINDOWS_CERTIFICATE secrets are set).
 
 on:
   push:
     tags: ["v*"]
+  # A manual run builds every package as workflow artifacts; only a tag run publishes a release.
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,10 +32,72 @@ jobs:
           rustup default stable
           cargo build --release --locked -p djcraft -p djcraft-cli
           name="djcraft-$GITHUB_REF_NAME-linux-x86_64"
+          name="${name//\//-}"
           mkdir -p "dist/$name"
           cp target/release/djcraft target/release/djcraft-cli README.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           rm -rf "dist/$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux-x86_64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    # arm64 is cross-compiled on the x64 runner, as windows-arm64.yml does.
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: windows-latest
+    env:
+      DIST: ${{ github.workspace }}\dist
+      CRAFT_ALLOW_UNSIGNED: "1"
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = if ('${{ matrix.arch }}' -eq 'arm64') { 'aarch64-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
+          rustup toolchain install stable --profile minimal --target $target
+          if ($LASTEXITCODE -ne 0) { throw 'rustup failed' }
+          rustup default stable
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          if ('${{ github.ref_type }}' -eq 'tag') { $env:DJCRAFT_VERSION = '${{ github.ref_name }}'.TrimStart('v') }
+          $env:DJCRAFT_BUILD_SHA = '${{ github.sha }}'
+          pwsh packaging/windows/package.ps1 -Arch ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows-${{ matrix.arch }}
+          path: |
+            dist/*.msi
+            dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: SHA-256 sums
+        run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Publish release
         env:
@@ -49,5 +115,5 @@ jobs:
                 -F "attachment=@$f" "$api/releases/$id/assets?name=$(basename "$f")" >/dev/null
             done
           else
-            GH_TOKEN=$TOKEN gh release create "$tag" --title "$tag" --generate-notes dist/*
+            GH_TOKEN=$TOKEN gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "$tag" --generate-notes dist/*
           fi
