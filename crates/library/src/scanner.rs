@@ -10,16 +10,16 @@
 //! read, or that is reachable but holds no audio file while the library has tracks there (the
 //! empty mount point of an unplugged drive), is reported offline and nothing under it changes.
 //!
-//! After indexing, tracks that still need analysis are analysed on a thread pool that leaves one
-//! core free for the audio thread and the window.
+//! After indexing, tracks that still need analysis are analysed on a small thread pool
+//! ([`analysis_threads`]) and within a memory budget ([`ANALYSIS_MEMORY`]): a whole track is
+//! decoded into memory to be analysed, so a folder of long mixes would otherwise fill the RAM.
 
 use crate::db::Library;
-use crate::folders::{is_under, same_recording, Change, Known};
+use crate::folders::{is_under, same_recording, Change, Known, Pending};
 use crate::tags::{read_tags, FileTags};
 use crossbeam_channel::Sender;
 use djcraft_analysis::decode::is_supported;
 use parking_lot::Mutex;
-use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +32,16 @@ use walkdir::WalkDir;
 pub const BATCH: usize = 256;
 /// Rows read per query when loading what the database knows about a folder.
 const PAGE: usize = 2_000;
+
+/// Memory the tracks being analysed may take together (estimated). A longer track than fits is
+/// analysed alone.
+const ANALYSIS_MEMORY: u64 = 1 << 30;
+/// Most analysis threads, however many cores there are.
+const MAX_ANALYSIS_THREADS: usize = 4;
+/// Memory per second of audio under analysis: 48 kHz `f32`, the stereo samples and a mono copy.
+const BYTES_PER_SECOND: u64 = 48_000 * 3 * 4;
+/// Memory per byte of a file whose duration is not known: a low-bitrate file (64 kbit/s).
+const BYTES_PER_FILE_BYTE: u64 = BYTES_PER_SECOND / 8_000;
 
 /// What a scan found so far.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -174,13 +184,23 @@ fn run(roots: Vec<PathBuf>, library: &Arc<Mutex<Library>>, events: &Sender<ScanE
     let _ = events.send(ScanEvent::Finished { cancelled: cancel.load(Ordering::Relaxed) });
 }
 
-/// Threads for background analysis: every core but one (at least one thread).
+/// Threads for background analysis: half the cores, one to four, so that the rest of the
+/// computer stays usable while a large folder is analysed.
 pub fn analysis_threads() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1).max(1)
+    (std::thread::available_parallelism().map_or(1, |n| n.get()) / 2).clamp(1, MAX_ANALYSIS_THREADS)
+}
+
+/// Estimated memory needed to analyse a track.
+fn analysis_memory(t: &Pending) -> u64 {
+    if t.duration_secs > 0.0 {
+        (t.duration_secs * BYTES_PER_SECOND as f64) as u64
+    } else {
+        t.size.saturating_mul(BYTES_PER_FILE_BYTE)
+    }
 }
 
 fn analyze(
-    pending: Vec<(i64, String, u64, i64)>,
+    pending: Vec<Pending>,
     library: &Arc<Mutex<Library>>,
     events: &Sender<ScanEvent>,
     cancel: &AtomicBool,
@@ -190,7 +210,7 @@ fn analyze(
         return;
     }
     let done = AtomicUsize::new(0);
-    let one = |(id, path, size, mtime): &(i64, String, u64, i64)| {
+    let one = |Pending { id, path, size, mtime, .. }: &Pending| {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
@@ -222,7 +242,7 @@ fn analyze(
         .thread_name(|i| format!("djcraft-analysis-{i}"))
         .build()
     {
-        Ok(pool) => pool.install(|| pending.par_iter().for_each(one)),
+        Ok(pool) => crate::budget::for_each(&pool, &pending, ANALYSIS_MEMORY, analysis_memory, one),
         Err(e) => {
             log::warn!("analysis pool: {e}; analysing on the scan thread");
             pending.iter().for_each(one);
