@@ -30,6 +30,7 @@ pub mod bpm;
 pub mod decode;
 pub mod downbeat;
 pub mod key;
+pub mod load;
 pub mod loudness;
 pub mod mix_points;
 pub mod stems;
@@ -131,7 +132,7 @@ pub fn analyze_audio(audio: &DecodedAudio) -> Result<TrackAnalysis, AnalysisErro
 
 /// The analysis of audio that arrives block by block, so that a long file is never whole in
 /// memory: what stays is a signal at about 11 kHz for the bars and a few numbers per second.
-struct Analyzer {
+pub(crate) struct Analyzer {
     sample_rate: u32,
     frames: usize,
     mono: Vec<f32>,

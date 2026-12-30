@@ -62,17 +62,6 @@ impl DecodedAudio {
     pub fn duration_secs(&self) -> f64 {
         self.frames() as f64 / self.sample_rate as f64
     }
-
-    /// Return a copy resampled to `target_rate` (no-op if already matching).
-    pub fn resampled(&self, target_rate: u32) -> DecodedAudio {
-        if self.sample_rate == target_rate {
-            return self.clone();
-        }
-        DecodedAudio {
-            samples: djcraft_dsp::resample::resample_stereo(&self.samples, self.sample_rate, target_rate),
-            sample_rate: target_rate,
-        }
-    }
 }
 
 /// Decoding errors.
