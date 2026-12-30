@@ -53,10 +53,10 @@ contrast: the built-in themes meet the contrast minimums (below); not checked wi
 | Combo boxes | combo box | "Pad mode, deck A", "Output device" | the chosen value |
 | Library table | table → rows → cells | row: "Title, Artist, on deck A, key compatible"; cell: "BPM: 128.0"; a track whose file is missing: "Title, Artist, file missing" (cell "Deck: file missing") | row selected; column headers with sort direction |
 | Library folders (Folders tab) | toggle button | "Music: 1200 tracks, 3 missing, not available"; ▶ "Subfolders of Music" | selected / expanded |
-| Scrolling lists (track table, sidebar) | scroll view, scroll bar | "Tracks", "Library sidebar scroll bar" | — |
+| Scrolling lists (track table, sidebar, automix playlist) | scroll view, scroll bar | "Tracks", "Library sidebar scroll bar" | — |
 | Stem effects (Stem FX button, "Stems: …" under each FX slot) | button opening a menu; inside, toggle buttons and sliders | "Stem FX: stem effects, deck A", "Vocals: effect 2 processes it, deck A", "Drums filter, deck B" | pressed; "low-pass 40 %" / "off" |
 | Deck video picture | image | "Deck A picture" | — |
-| Regions | region / toolbar | "Deck A", "Mixer", "Library", "Master and tools" | — |
+| Regions | region / toolbar | "Deck A", "Mixer", "Library", "Automix", "Master and tools" | — |
 | Live region | status, polite | "Announcements" | the last announcement |
 
 A name starts with the control's visible label ("Hi", "KEY", "+1") and then says what it is and
@@ -73,9 +73,9 @@ Every key runs the same registered command as the mouse.
 ## Focus
 
 * `Tab` / `Shift+Tab` follow the visual order: top bar, deck A, deck C, mixer, deck B, deck D,
-  library, then open windows. Nothing traps focus: windows are not modal, and Tab leaves them.
+  library, automix, then open windows. Nothing traps focus: windows are not modal, and Tab leaves them.
 * `F6` / `Shift+F6` move to a region's main control (a deck's waveform, the mixer's first gain,
-  the library's search field), and the deck there becomes the focused deck. Moving focus into a
+  the library's search field, the automix switch), and the deck there becomes the focused deck. Moving focus into a
   deck by Tab also makes it the focused deck.
 * Windows take focus on their first control when they open and give it back to what had it before
   when they close (by Escape, the close button or their command).

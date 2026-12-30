@@ -2,8 +2,8 @@
 //!
 //! The machine ([`crate::automix`]) is pure; this file gathers its input (deck snapshots with the
 //! tracks' mix points aligned to their current grids, the session clock), applies its actions
-//! through the normal engine commands, refills the queue, and words its status for the Queue tab
-//! and for automation (`automix.state`).
+//! through the normal engine commands, refills the queue, and words its status for the automix
+//! panel and for automation (`automix.state`).
 
 use crate::automix::{
     self, smart, Action, Automix, DeckSnap, InPoint, Info, InfoState, Input, OutPoint, Refill, RefillSource,
@@ -123,9 +123,13 @@ impl Session {
         match res {
             Ok(()) => {
                 self.queue.dirty = true;
-                self.set_status(if next { en!("Playing next") } else { en!("Added to queue") });
+                self.set_status(if next {
+                    en!("Playing next in automix")
+                } else {
+                    en!("Added to the automix playlist")
+                });
             }
-            Err(e) => self.set_status(en!("Queue error: {e}", e = e)),
+            Err(e) => self.set_status(en!("Automix playlist error: {e}", e = e)),
         }
     }
 
@@ -222,7 +226,7 @@ impl Session {
         self.queue.rows.first().map(|r| r.display())
     }
 
-    /// One-line description of what automix is doing, for the Queue tab.
+    /// One-line description of what automix is doing, for the automix panel.
     pub fn automix_status(&self) -> String {
         let info: Info = self.queue.automix.info();
         if !self.config.automix.enabled {
@@ -232,7 +236,7 @@ impl Session {
             InfoState::Off => en!("Automix is off"),
             InfoState::Idle => {
                 if self.queue.rows.is_empty() {
-                    en!("Waiting: the queue is empty")
+                    en!("Waiting: the automix playlist is empty")
                 } else {
                     en!("Waiting to start")
                 }
@@ -320,8 +324,8 @@ impl Session {
         }
         if cfg.refill != Refill::Off && self.queue.rows.is_empty() {
             out.push(match cfg.source {
-                RefillSource::View => en!("Queue empty, picking from the list in view"),
-                RefillSource::Library => en!("Queue empty, picking from the whole library"),
+                RefillSource::View => en!("Automix playlist empty, picking from the list in view"),
+                RefillSource::Library => en!("Automix playlist empty, picking from the whole library"),
             });
         }
         if let Some((_, note)) = &self.queue.refill_note {

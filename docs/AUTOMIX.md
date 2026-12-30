@@ -1,21 +1,27 @@
 # Queue and Automix
 
-## The queue ("prepare list")
+## The automix panel and its playlist
 
-The **Queue** tab (library sidebar) holds an ordered list of library tracks. It is stored in the library
-database, so it survives restarts.
+The library and automix are two things side by side at the bottom of the window. The **library** is
+every track you have; the **Automix** panel, to its right, has the automix switch and its own playlist
+(the queue): the tracks automix will play, in order. Browsing the library never changes that playlist;
+you pass tracks from one to the other. The playlist is stored in the library database, so it survives
+restarts. The **Automix** button in the top bar shows or hides the panel (setting `automix_panel`).
 
-* Right-click a track: **Add to queue** (end) or **Play next** (front).
-* `Ctrl+Enter` queues the selected track.
-* Drag a track from the table onto the **Queue** tab, onto a queue row (insert before it) or onto the
-  drop zone below the list (append).
-* In the Queue tab: drag rows to reorder, or use the up/down buttons; `A` / `B` load the row to a deck
-  and remove it; `✕` removes it; **Clear** empties the list. The header shows the track count and total
-  duration. The first row is highlighted: it is what plays next.
+* Drag a track from the library (or the History tab) onto the panel: onto a row to insert it before
+  that row, anywhere else to add it at the end.
+* Right-click a track: **Add to automix** (end) or **Play next in automix** (front).
+* `Ctrl+Enter` adds the selected track.
+* In the panel: drag rows to reorder, or use the up/down buttons; `×` removes a row; a row's menu
+  (right-click or `Shift+F10`) loads it to deck A or B and takes it off the playlist, as a double-click
+  does with the focused deck; **Clear** empties the playlist. The track count and total duration are
+  above the rows. The first row is highlighted: it is what plays next.
+* **Transition options** opens the settings below.
 
 ## Automix
 
-Turn on **Automix** at the top of the Queue tab (or map the `automix` MIDI action). With decks A and B:
+Press **Automix off** at the top of the panel to turn it on (or map the `automix` MIDI action). With
+decks A and B:
 
 1. Nothing playing: one press starts the music. A track you loaded on a deck (still in its first half)
    plays; otherwise the queue front loads on a free deck and plays (the crossfader moves to its side).
@@ -30,7 +36,7 @@ Turn on **Automix** at the top of the Queue tab (or map the `automix` MIDI actio
    the library, or gone since the last scan) is dropped from the queue and the next one is prepared;
    the status says `Automix skipped <title>: its file is missing`.
 
-**Automix this list**: the Queue tab's **▶ Automix the list in view** (and **🔀 Shuffle and automix**)
+**Automix this list**: the panel's **▶ Automix the list in view** (and **🔀 Shuffle and automix**)
 replace the queue with the tracks the library browser shows (a playlist, smart playlist, folder or
 search) and switch automix on. A playlist's or smart playlist's context menu has **Automix this
 playlist**. Automation: `automix.start_list` (`playlist`, `smart`, `shuffle`, `append`).

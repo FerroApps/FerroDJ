@@ -91,7 +91,8 @@ the range is brought into it.
 **Layout.** The window adapts to its size (`apps/djcraft/src/ui/layout.rs`): decks and mixer share the
 width (each deck keeps `size.deck_min_w`, the mixer gives way first down to `size.mixer_strip_min` per
 channel), the library takes the height you give it with the handle at its top (drag it, or Tab to it
-and use the arrow keys; it is remembered as `library_height`), and in a deck the rows under the
+and use the arrow keys; it is remembered as `library_height`) and
+shares its width with the automix panel (`size.automix_w`, at most a third), and in a deck the rows under the
 transport collapse when it is short, in this order: stems, effects, grid editor (its tempo, anchor
 and bars rows go together), loops, pads. A deck
 with collapsed rows shows tabs (Pads, Loops, Grid, Effects, Stems) that bring one back; turning FX or
@@ -252,6 +253,7 @@ scale that makes it smaller in points) the decks area scrolls instead of clippin
 | `size.sidebar_w` | length | `230.0` | 120.0-480.0 | Library sidebar width. |
 | `size.library_h` | length | `300.0` | 100.0-1200.0 | Library height until you resize it. |
 | `size.library_min` | length | `140.0` | 80.0-600.0 | Shortest library. |
+| `size.automix_w` | length | `380.0` | 240.0-800.0 | Automix panel width (it takes at most a third of a narrow window). |
 | `size.slider_sm` | length | `34.0` | 16.0-200.0 | Short slider (stem volumes on a narrow deck). |
 | `size.slider_md` | length | `54.0` | 16.0-300.0 | Slider (stem volumes). |
 | `size.slider_lg` | length | `110.0` | 32.0-400.0 | Long slider (stem filters). |

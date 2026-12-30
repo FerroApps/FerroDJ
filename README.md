@@ -60,7 +60,7 @@ that drift (sync, loops and quantise follow the real beats), **bar detection** (
 snap to bar lines when the downbeat is known), memory cues and saved loops with labels and colours,
 pad modes (hot cue, roll, slice, keys, saved loops). See [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
 
-**Queue and automix** — a prepare list, and automix with smooth, cut, fade and bass-swap transitions.
+**Automix** — its own panel and playlist beside the library (drag tracks onto it), with smooth, cut, fade and bass-swap transitions.
 Automix finds each track's mix points (skips silent heads and tails, finds fade-outs, starts on a bar),
 syncs tempo only within a set range (half and double tempo included), picks matching tracks by key, tempo
 and loudness when the queue runs dry, and plays a whole playlist with one click.

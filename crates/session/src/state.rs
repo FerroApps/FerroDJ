@@ -145,7 +145,6 @@ pub enum SidebarTab {
     Folders,
     Sampler,
     History,
-    Queue,
 }
 
 /// The library browser: the current query, its rows and selection, and the scanner.

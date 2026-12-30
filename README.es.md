@@ -51,7 +51,7 @@ derivan (sync, loops y cuantización siguen los beats reales), **detección de c
 automix caen en línea de compás cuando se conoce el primer tiempo), memory cues y loops guardados con etiquetas y colores,
 modos de pad (hot cue, roll, slice, keys, loops guardados)
 
-**Cola y automix** — lista de preparación y automix con transiciones suave, corte, fundido e intercambio de graves.
+**Automix** — panel propio con su playlist junto a la biblioteca (arrastrad pistas hasta él), con transiciones suave, corte, fundido e intercambio de graves.
 El automix encuentra los puntos de mezcla de cada pista (salta silencios iniciales y finales, detecta fundidos,
 entra en un compás), sincroniza el tempo solo dentro de un margen (incluidos medio y doble tempo), elige pistas
 compatibles por tonalidad, tempo y volumen cuando se vacía la cola y reproduce una lista entera con un clic.

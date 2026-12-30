@@ -36,7 +36,7 @@ const CURVES: [&str; 3] = ["equal_power", "linear", "sharp"];
 pub const SORT_IDS: [&str; 10] =
     ["title", "artist", "album", "genre", "bpm", "key", "duration", "added", "rating", "play_count"];
 /// Tabs of the library sidebar.
-pub const TAB_IDS: [&str; 5] = ["playlists", "folders", "history", "sampler", "queue"];
+pub const TAB_IDS: [&str; 4] = ["playlists", "folders", "history", "sampler"];
 
 fn ok() -> Result<Value, String> {
     Ok(json!({"ok": true}))
@@ -68,7 +68,6 @@ fn tab_of(id: &str) -> Option<SidebarTab> {
         "folders" => SidebarTab::Folders,
         "history" => SidebarTab::History,
         "sampler" => SidebarTab::Sampler,
-        "queue" => SidebarTab::Queue,
         _ => return None,
     })
 }
@@ -79,7 +78,6 @@ fn tab_id(t: SidebarTab) -> &'static str {
         SidebarTab::Folders => "folders",
         SidebarTab::History => "history",
         SidebarTab::Sampler => "sampler",
-        SidebarTab::Queue => "queue",
     }
 }
 
@@ -421,7 +419,7 @@ pub static COMMANDS: &[CommandSpec<Session>] = &[
     CommandSpec {
         id: "library.tab",
         label: "Sidebar tab",
-        help: "Show a tab of the library sidebar: playlists, folders, history, sampler or queue.",
+        help: "Show a tab of the library sidebar: playlists, folders, history or sampler.",
         params: &[req("tab", ParamType::Choice(&TAB_IDS), "tab")],
         effect: Effect::Changes,
         enabled: always,

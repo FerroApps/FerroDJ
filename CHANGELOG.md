@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Automix has its own panel with its playlist beside the library, instead of a Queue tab that replaced
+  the track list. Tracks can be dragged from the library (dragging library rows did not work before) onto
+  the panel, a deck or a sampler pad. `library.tab` no longer takes `queue`; the `queue.*` and
+  `automix.*` commands are unchanged. Setting `automix_panel` hides the panel.
 - DjCraft is now part of FerroApps instead of the ArtCraft family: application id
   `dev.ferro.djcraft` (macOS and Windows move the old settings and library folders on first start;
   Linux keeps `~/.config/djcraft`), Windows installs under `FerroApps\DjCraft`, links point to

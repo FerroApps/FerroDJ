@@ -125,14 +125,15 @@
 #	Add folder…	
 #	Add grid anchor	
 #	Add music folder…	
-#	Add selected track to the queue	
+#	Add selected track to the automix playlist	
 #	Add the track selected in the browser to the queue.	
+#	Add to automix	
 #	Add to playlist	
 #	Add to queue	
 #	ADD: anchor the nearest beat at the playhead, deck {deck}	
 #	Added	
 #	Added (days ago)	
-#@msg	Added to queue	
+#@msg	Added to the automix playlist	
 #@msg	Added to {playlist}	
 #	Adjust grid tempo	
 #@msg	advance needs an offline session; a live session runs on its own clock	
@@ -190,6 +191,11 @@
 #@msg	automix is off	
 #@msg	Automix off	
 #@msg	Automix on	
+#	Automix panel	
+#	Automix playlist	
+#@msg	Automix playlist empty, picking from the list in view	
+#@msg	Automix playlist empty, picking from the whole library	
+#@msg	Automix playlist error: {e}	
 #@msg	Automix skipped {title}: its file is missing	
 #	Automix state	
 #	Automix this list	
@@ -338,6 +344,7 @@
 #	Clear outputs	
 #	Clear queue	
 #	Clear stem cache	
+#	Clear the automix playlist	
 #	Clear the master clip indicator.	
 #	Clear the search	
 #	Click a pad to play · right-click to load/stop · drag a library track onto a pad	
@@ -497,8 +504,8 @@
 #	Double the loop (and the selected loop size).	
 #	Double the loop, deck {deck}	
 #	Drag the output window to the projector's screen, or use Output screen below, then go full screen.	
+#	Drag tracks here from the library	
 #	Drive	
-#	Drop tracks here to add at the end	
 #	Dropped audio: {network} s (network) + {tap} s (tap)\n	
 #	Drums	
 #	DSP {load}%	
@@ -838,7 +845,6 @@
 #	Load HID mapping	
 #	Load lyrics file	
 #	Load MIDI mapping	
-#	Load next to deck {deck}	
 #	Load plugin	
 #	Load queue entry `index` into a deck and take it off the queue.	
 #	Load sample	
@@ -847,9 +853,7 @@
 #	Load selected track	
 #	Load the track selected in the library browser.	
 #	Load to deck A	
-#	Load to deck A and remove from the queue	
 #	Load to deck B	
-#	Load to deck B and remove from the queue	
 #	Load to deck {deck}	
 #	Load track	
 #@msg	Loaded to deck {deck}	
@@ -950,6 +954,7 @@
 #	Mix	
 #	mix	
 #	Mix into the next queued track now.	
+#	Mix the automix playlist on decks A and B	
 #	Mix: effect {slot}	
 #	Mixer	
 #	Mixer state	
@@ -1202,14 +1207,14 @@
 #	Play at `rate` times the tempo for a moment (0.5–2), as a turn of the jog rim does; 1 releases.	
 #	Play backwards while on.	
 #	Play count	
-#	Play next	
 #	play next	
+#	Play next in automix	
 #	Play, deck {deck}	
 #	Play/pause focused deck	
 #	playback rate	
 #	Playing	
 #	playing	
-#@msg	Playing next	
+#@msg	Playing next in automix	
 #	Playlist	
 #	playlist id	
 #	playlist id; 0 for all tracks	
@@ -1249,9 +1254,6 @@
 #	Quantise on by default	
 #	Quantize	
 #	Queue	
-#@msg	Queue empty, picking from the list in view	
-#@msg	Queue empty, picking from the whole library	
-#@msg	Queue error: {e}	
 #	queue position	
 #	Queue selected track	
 #	Quit	
@@ -1308,7 +1310,7 @@
 #	Remove from library…	
 #	Remove from playlist	
 #	Remove from queue	
-#	Remove from the queue	
+#	Remove from the automix playlist	
 #	Remove from this playlist	
 #	Remove input {n}: {action}	
 #@plural	Remove its {n} track|Remove its {n} tracks	
@@ -1332,8 +1334,8 @@
 #@msg	render: {e}	
 #@msg	rendering to a file needs an offline session; record the master instead	
 #	Repeat the track list	
-#	Replace the queue with the tracks the library shows and start automix	
-#	Replace the queue with the tracks the library shows, shuffled, and start automix	
+#	Replace the automix playlist with the tracks the library shows and start	
+#	Replace the automix playlist with the tracks the library shows, shuffled, and start	
 #	Report id	
 #	report length in bytes, id included (default 8)	
 #	Reports start with a report id	
@@ -1363,7 +1365,6 @@
 #	Reverse order	
 #	reverse the order	
 #	Reverse, deck {deck} (hold)	
-#	Right-click a track: Add to queue / Play next.\nCtrl+Enter queues the selected track.\nDrag tracks from the Playlists tab onto the Queue tab.	
 #	ROLL	
 #	row number	
 #	rows to move	
@@ -1490,12 +1491,13 @@
 #	Shift+F10: menu (eject)	
 #	Shift+F10: menu (load, stop, loop, volume)	
 #	Show a deck section	
-#	Show a tab of the library sidebar: playlists, folders, history, sampler or queue.	
+#	Show a tab of the library sidebar: playlists, folders, history or sampler.	
 #	Show all tracks	
 #	Show artist and title on the output	
 #	Show effects	
 #	Show missing tracks	
 #	Show or hide the About window.	
+#	Show or hide the automix panel	
 #	Show or hide the effects row and the beat grid editor row of a deck panel, and set how many seconds of waveform it shows.	
 #	Show or hide the MIDI window.	
 #	Show or hide the overlay text	
@@ -1704,7 +1706,6 @@
 #	The plugin reported a processing error. The slot passes the dry signal.	
 #@msg	The port must be between 1 and 65535.	
 #@msg	the queue has {rows} entries	
-#	The queue is empty. Right-click a track and choose "Add to queue", or press Ctrl+Enter.	
 #	The queued tracks in order.	
 #	the row to show	
 #	the rules	
@@ -1786,7 +1787,6 @@
 #	Top	
 #	top edge	
 #	top, middle or bottom	
-#	Total {time}	
 #	Touch (scratch) or release the platter.	
 #	touched	
 #	Track count, folders, scan progress, browser rows, playlists, queue and automix.	
@@ -1798,6 +1798,7 @@
 #	Tracks longer than {minutes} minutes wait for the "Separate stems" button on the deck.	
 #	Transition	
 #	Transition length	
+#	Transition options	
 #	Transition start	
 #	Transition style	
 #	Trigger sample	
@@ -1833,7 +1834,7 @@
 #	Unload plugin	
 #	Unload the deck's track.	
 #	Unmute all stems	
-#	Up/Down: select · Enter: load to the focused deck · Ctrl+Enter: add to the queue · Shift+F10: menu	
+#	Up/Down: select · Enter: load to the focused deck · Ctrl+Enter: add to automix · Shift+F10: menu	
 #	Up/Down: taller or shorter (Shift: finer) · PageUp/PageDown: big steps · Home/End: shortest/tallest	
 #	Uptime: {uptime}\n	
 #	Use a timed lyrics file (LRC: lines such as [01:23.45] words) for the track on a deck, instead of the .lrc beside the track. Read through the session's file access; it lasts until another track loads on the deck.	
@@ -1889,7 +1890,7 @@
 #	Waiting for the device to be plugged in…	
 #	Waiting for the next beat of the deck that comes in.	
 #@msg	Waiting to start	
-#@msg	Waiting: the queue is empty	
+#@msg	Waiting: the automix playlist is empty	
 #	Warning	
 #	WAV audio	
 #	WAV file to record to	
@@ -1903,7 +1904,7 @@
 #	When empty: repeat list	
 #	When empty: shuffle list	
 #	When empty: stop	
-#	When the queue is empty	
+#	When the automix playlist is empty	
 #	Where controller feedback (LEDs) goes: `auto` (the output matching the input), `off`, or the output whose name contains `name`.	
 #	Where the overlay text sits (top, middle, bottom), how large (small, medium, large), its colour (caption, accent, good, warn: theme colours) and whether it scrolls like a ticker. Leave out what should stay as it is.	
 #	Whether the video mix follows the audio crossfader (on) or the video fader (off).	
@@ -1978,7 +1979,6 @@
 #@plural	{n} semitone down|{n} semitones down	
 #@plural	{n} semitone up|{n} semitones up	
 #@plural	{n} track matches|{n} tracks match	
-#@plural	{n} track queued|{n} tracks queued	
 #@msgplural	{n} track's file was not found: it is marked missing and kept (Folders → Remove missing tracks deletes it)|{n} tracks' files were not found: they are marked missing and kept (Folders → Remove missing tracks deletes them)	
 #@plural	{n} track, {time}|{n} tracks, {time}	
 #@plural	{n} track|{n} tracks	
