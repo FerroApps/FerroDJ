@@ -9,6 +9,7 @@ use crate::config::Paths;
 use crossbeam_channel::{Receiver, Sender};
 use djcraft_i18n::en;
 use djcraft_midi::{Action, ControlEvent, Dispatcher, Mapping, MidiConnection, RawMidi};
+use djcraft_session::activity::Activity;
 use djcraft_session::control::ControlServer;
 use djcraft_session::{FileAccess, Session, SessionOptions};
 use serde_json::Value;
@@ -19,6 +20,10 @@ pub use djcraft_session::{deck_letter, eq_to_knob, knob_to_eq, SidebarTab, AUTO_
 
 // Deck accent colours and hot cue pad colours are theme tokens: `ui::theme::deck_colors()` and
 // `ui::theme::hot_cue_colors()`.
+
+/// How long the window keeps redrawing at full rate after the last input: the engine applies a
+/// command on the audio thread, so its effect shows some frames later.
+const SETTLE: Duration = Duration::from_millis(500);
 
 /// Browser state that only the window has (the smart playlist editor).
 #[derive(Default)]
@@ -77,6 +82,8 @@ pub struct DjCraftApp {
     pub show_shortcuts: bool,
     pub fullscreen: bool,
     pub frame_count: u64,
+    /// The last input: pointer, keyboard, MIDI, HID or the control channel.
+    last_input: Instant,
     /// View-only state of the panels (held pads, text being typed).
     pub view: crate::ui::view_state::ViewState,
     /// Viewport commands from registered window commands, sent on the next frame.
@@ -143,6 +150,7 @@ impl DjCraftApp {
             show_shortcuts: false,
             fullscreen: false,
             frame_count: 0,
+            last_input: Instant::now(),
             view: Default::default(),
             viewport_cmds: Vec::new(),
             control: None,
@@ -151,6 +159,8 @@ impl DjCraftApp {
             video: crate::video::VideoApp::default(),
             egui_ctx: Some(ctx.clone()),
         };
+        let wake_ctx = ctx.clone();
+        app.session.set_waker(std::sync::Arc::new(move || wake_ctx.request_repaint()));
         app.load_midi_mapping();
         app.connect_midi();
         if let Some(port) = cli.control_port {
@@ -192,7 +202,13 @@ impl DjCraftApp {
 
     /// Open the control channel on `127.0.0.1:port` and print where clients find it.
     pub(crate) fn start_control(&mut self, port: u16, token_file: &Path) {
-        match ControlServer::start(port, token_file) {
+        let ctx = self.egui_ctx.clone();
+        let wake = move || {
+            if let Some(ctx) = &ctx {
+                ctx.request_repaint();
+            }
+        };
+        match ControlServer::start(port, token_file, wake) {
             Ok(server) => {
                 println!("DJCRAFT_CONTROL_PORT={}", server.port);
                 println!("DJCRAFT_CONTROL_TOKEN_FILE={}", server.token_file.display());
@@ -211,7 +227,9 @@ impl DjCraftApp {
         let Some(server) = self.control.take() else {
             return;
         };
-        server.poll(|method, params| self.handle_control_confined(method, params));
+        if server.poll(|method, params| self.handle_control_confined(method, params)) {
+            self.last_input = Instant::now();
+        }
         self.control = Some(server);
     }
 
@@ -352,7 +370,13 @@ impl DjCraftApp {
         self.midi.conn = None;
         self.midi.error = None;
         if let Some(name) = self.config.midi_device.clone() {
-            match MidiConnection::open(&name, self.midi.tx.clone()) {
+            let ctx = self.egui_ctx.clone();
+            let wake = move || {
+                if let Some(ctx) = &ctx {
+                    ctx.request_repaint();
+                }
+            };
+            match MidiConnection::open(&name, self.midi.tx.clone(), wake) {
                 Ok(c) => {
                     log::info!("MIDI connected: {}", c.name);
                     self.midi.conn = Some(c);
@@ -428,6 +452,19 @@ impl DjCraftApp {
     }
 }
 
+impl DjCraftApp {
+    /// The longest wait before the next frame: a frame time while something moves or right after
+    /// input, and only the session's periodic checks when nothing does.
+    fn redraw_interval(&mut self, ctx: &egui::Context) -> Duration {
+        if ctx.input(|i| !i.events.is_empty() || i.pointer.any_down()) {
+            self.last_input = Instant::now();
+        }
+        let last = self.last_input.max(self.midi.activity).max(self.hid.activity);
+        let activity = if last.elapsed() < SETTLE { Activity::Moving } else { self.session.activity() };
+        activity.interval()
+    }
+}
+
 impl eframe::App for DjCraftApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame_count += 1;
@@ -451,8 +488,7 @@ impl eframe::App for DjCraftApp {
         crate::video::tick(self, ctx);
         crate::ui::draw(self, ctx);
 
-        // Smooth animation: redraw continuously (waveforms, meters).
-        ctx.request_repaint_after(Duration::from_millis(16));
+        ctx.request_repaint_after(self.redraw_interval(ctx));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

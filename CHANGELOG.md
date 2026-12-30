@@ -8,6 +8,8 @@
   `FerroApps/FerroDJ`, and `AGENTS.md` holds DjCraft's own rules.
 - Adding a large music folder no longer fills the memory or takes nearly every core: background analysis
   uses half the cores (at most four) and a memory budget, and long mixes are analysed one at a time.
+- The window no longer redraws 60 times a second when nothing moves: at rest it draws about four times a
+  second, and input, controllers and playing decks bring it back to full rate at once.
 - ArtCraft suite conventions: `apps/` + `crates/<name>` layout, MIT OR Apache-2.0, shared rules in
   `AGENTS.md`, shared CI and release workflows, `cargo xtask`, application id `ai.storyteller.djcraft`.
   The settings folder moved; minimum Rust is 1.95 (the craft-libs crates need it).

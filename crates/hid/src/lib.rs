@@ -37,7 +37,7 @@ pub mod unsupported;
 pub use backend::{DeviceInfo, HidBackend, HidError, HidHandle, OutReport};
 pub use decoder::Decoder;
 pub use feedback::HidFeedback;
-pub use manager::{HidManager, HidStatus};
+pub use manager::{HidManager, HidStatus, Waker};
 pub use mapping::{DeviceMatch, HidMapping};
 
 /// Whether this operating system has a HID backend.

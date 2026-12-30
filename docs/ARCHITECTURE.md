@@ -14,7 +14,7 @@ djcraft (app, egui) ──▶ djcraft-engine ──▶ djcraft-dsp
 
 | Thread | Owner | Responsibilities |
 |--------|-------|------------------|
-| UI (main) | `eframe` | Drawing at vsync, keyboard, MIDI dispatch, library queries, sending `Command`s |
+| UI (main) | `eframe` | Drawing (see [Redraws](#redraws)), keyboard, MIDI dispatch, library queries, sending `Command`s |
 | Audio callback | `cpal` | `Engine::process`: decks → mixer → FX → limiter → device. **Never blocks or allocates.** |
 | Loader | `djcraft` | Decode ([Decoding](#decoding)) + (if needed) analyse a file, resample to engine rate, build `Arc<Track>` |
 | Scanner | `djcraft-library` | Walk folders, read tags, upsert rows, then analyse with a `rayon` pool |
@@ -40,6 +40,16 @@ djcraft (app, egui) ──▶ djcraft-engine ──▶ djcraft-dsp
 * **Hosted plugins** (CLAP, `djcraft-clap-host`) are created and activated on the UI thread, move into an
   `FxSlot` inside `Command::FxLoadPlugin`, and leave through a plugin garbage queue to be destroyed on the UI
   thread. See `docs/PLUGINS.md`.
+
+### Redraws
+
+The window does not draw at vsync all the time. `Session::activity` (`crates/session/src/activity.rs`) says
+how soon the next tick and picture are due: a frame time while something moves (a deck, a pad, a meter, a
+load), 100 ms while background work reports progress, 250 ms at rest. Input wakes the window at once: egui
+does it for the pointer and the keyboard, and the MIDI, HID and control-channel threads call a waker that
+requests a redraw. After any input the window keeps the full rate for half a second, because the engine
+applies commands on its own thread. New background work whose progress is shown belongs in
+`Session::activity`, and a new input thread needs the waker.
 
 ## Deck signal path
 

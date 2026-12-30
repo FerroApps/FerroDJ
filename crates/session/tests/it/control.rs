@@ -46,7 +46,7 @@ fn request(
 fn executes_commands_with_the_token_and_refuses_without() {
     let dir = tempfile::tempdir().unwrap();
     let token_file = dir.path().join("token");
-    let server = ControlServer::start(0, &token_file).unwrap();
+    let server = ControlServer::start(0, &token_file, || {}).unwrap();
     let token = std::fs::read_to_string(&token_file).unwrap();
     let mut s = session(FileAccess::Unconfined);
 
@@ -89,7 +89,7 @@ fn executes_commands_with_the_token_and_refuses_without() {
 #[test]
 fn the_channel_listens_on_loopback_only() {
     let dir = tempfile::tempdir().unwrap();
-    let server = ControlServer::start(0, &dir.path().join("token")).unwrap();
+    let server = ControlServer::start(0, &dir.path().join("token"), || {}).unwrap();
     assert!(server.addr.is_ipv4() && server.addr.ip().is_loopback(), "{}", server.addr);
     assert_eq!(server.addr.port(), server.port);
 }

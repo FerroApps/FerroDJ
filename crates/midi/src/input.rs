@@ -40,7 +40,13 @@ pub struct MidiConnection {
 
 impl MidiConnection {
     /// Open the port whose name contains `name_match` (or the exact name).
-    pub fn open(name_match: &str, tx: Sender<RawMidi>) -> anyhow::Result<MidiConnection> {
+    ///
+    /// Messages go to `tx`; `wake` runs after each one, on the MIDI thread, and must not block.
+    pub fn open(
+        name_match: &str,
+        tx: Sender<RawMidi>,
+        wake: impl Fn() + Send + 'static,
+    ) -> anyhow::Result<MidiConnection> {
         let mut input = MidiInput::new("DjCraft")?;
         input.ignore(Ignore::All);
         let ports = input.ports();
@@ -65,6 +71,7 @@ impl MidiConnection {
                             timestamp: ts,
                         };
                         let _ = tx.try_send(msg);
+                        wake();
                     }
                 },
                 (),
