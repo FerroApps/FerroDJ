@@ -180,7 +180,7 @@ then opened: another program racing to swap a link in between is out of scope.
 
 <!-- commands:session:begin -->
 
-199 session commands (`djcraft-cli commands` prints the current list). This table is
+200 session commands (`djcraft-cli commands` prints the current list). This table is
 generated from the registry; `DJCRAFT_UPDATE_DOCS=1 cargo test -p djcraft-session docs` rewrites it.
 
 | Id | What it does | Parameters | Effect |
@@ -308,8 +308,9 @@ generated from the registry; `DJCRAFT_UPDATE_DOCS=1 cargo test -p djcraft-sessio
 | `deck.stem.acapella` | Vocals only; again for the full mix. | `deck` deck 1–4 or A–D | changes |
 | `deck.stem.instrumental` | Everything but the vocals; again for the full mix. | `deck` deck 1–4 or A–D | changes |
 | `deck.stem.reset` | Clear every stem mute and solo (fader levels stay). | `deck` deck 1–4 or A–D | changes |
+| `deck.stem.separate` | Separate the deck's track into stems now. Tracks up to 20 minutes are separated by themselves when they load; longer ones wait for this (status `on_request`), because stems take about 2 GB of memory per hour. | `deck` deck 1–4 or A–D | changes |
 | `deck.stem.state` | Separation status and the stem controls of a deck. | `deck` deck 1–4 or A–D | query |
-| `stems.enable` | Separate loaded tracks into stems (toggles unless `on` is given); applies to the next load. | [`on` boolean] | changes |
+| `stems.enable` | Separate loaded tracks of up to 20 minutes into stems, longer ones on request (toggles unless `on` is given); applies to the next load. | [`on` boolean] | changes |
 | `hid.state` | HID controller support: whether this operating system has it, the connection, the active mapping with its bindings, and any learn or LED search in progress. | — | query |
 | `hid.devices` | List the HID interfaces that are attached (path, ids, product, usage page and usage). Fails with the reason where HID controllers are not supported (Windows and macOS: not yet) or the list cannot be read; an empty list means nothing is attached. | — | query |
 | `hid.open` | Connect to a HID device by its `path` from hid.devices: a saved mapping for it is loaded, otherwise an empty mapping is started to learn. The connection is made in the background; hid.state shows when it is up. | `device` text | changes |

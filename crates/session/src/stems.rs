@@ -22,11 +22,15 @@ use std::sync::{Arc, Weak};
 /// Stem ids in [`Stem::index`] order, as commands and mapping files spell them.
 pub const STEM_IDS: [&str; 4] = ["vocals", "drums", "bass", "other"];
 
+/// Longest track, in seconds, that is separated by itself after loading. Stems take 1.5× the memory
+/// of the decoded track (about 2 GB for an hour), so a long mix is separated only on request.
+pub const AUTO_MAX_SECS: f64 = 20.0 * 60.0;
+
 /// Stem settings (stored in the app config).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct StemSettings {
-    /// Separate tracks into stems after loading. Off saves CPU and memory
+    /// Separate tracks (up to [`AUTO_MAX_SECS`]) into stems after loading. Off saves CPU and memory
     /// (stems add 1.5× the size of the decoded track per deck).
     pub enabled: bool,
     /// Disk cache limit in GiB (0 = do not cache).
@@ -122,6 +126,8 @@ impl StemControls {
 pub enum DeckStems {
     /// No track, or stems are switched off.
     Idle,
+    /// The track is longer than [`AUTO_MAX_SECS`]: it is separated when asked to.
+    OnRequest,
     /// Separating; progress 0..1.
     Working(f32),
     /// Stems are attached to the playing track.
@@ -134,6 +140,7 @@ impl DeckStems {
     fn label(&self) -> &'static str {
         match self {
             DeckStems::Idle => "idle",
+            DeckStems::OnRequest => "on_request",
             DeckStems::Working(_) => "separating",
             DeckStems::Ready => "ready",
             DeckStems::Failed(_) => "failed",
@@ -155,6 +162,8 @@ enum JobDone {
 pub struct StemJobs {
     jobs: [Option<Job>; NUM_DECKS],
     status: [DeckStems; NUM_DECKS],
+    /// The track each deck has, to separate it on request.
+    tracks: [Weak<Track>; NUM_DECKS],
     tx: crossbeam_channel::Sender<JobDone>,
     rx: crossbeam_channel::Receiver<JobDone>,
 }
@@ -162,7 +171,13 @@ pub struct StemJobs {
 impl Default for StemJobs {
     fn default() -> Self {
         let (tx, rx) = crossbeam_channel::unbounded();
-        Self { jobs: Default::default(), status: std::array::from_fn(|_| DeckStems::Idle), tx, rx }
+        Self {
+            jobs: Default::default(),
+            status: std::array::from_fn(|_| DeckStems::Idle),
+            tracks: Default::default(),
+            tx,
+            rx,
+        }
     }
 }
 
@@ -182,6 +197,9 @@ impl StemJobs {
         }
         if let Some(s) = self.status.get_mut(deck) {
             *s = DeckStems::Idle;
+        }
+        if let Some(t) = self.tracks.get_mut(deck) {
+            *t = Weak::new();
         }
     }
 
@@ -209,7 +227,8 @@ fn job_cache(s: &Session) -> Option<StemCache> {
 }
 
 /// Hook: a deck received a freshly loaded track. Resets the deck's mutes and solos (as the
-/// engine does on load) and starts separating the track, or reads it from the cache.
+/// engine does on load) and starts separating the track, or reads it from the cache, unless it is
+/// so long that it waits for [`separate`].
 pub fn on_track_loaded(s: &mut Session, deck: usize, track: &Arc<Track>) {
     if deck >= NUM_DECKS {
         return;
@@ -219,9 +238,38 @@ pub fn on_track_loaded(s: &mut Session, deck: usize, track: &Arc<Track>) {
     c.mute = [false; 4];
     c.solo = [false; 4];
     c.reset_fx(); // the engine resets its copy on load as well
+    s.stems.tracks[deck] = Arc::downgrade(track);
     if !s.config.stems.enabled {
         return;
     }
+    if track.duration_secs() > AUTO_MAX_SECS {
+        s.stems.status[deck] = DeckStems::OnRequest;
+        return;
+    }
+    start(s, deck, track);
+}
+
+/// Hook: the deck's track was ejected, so its stems are no longer wanted.
+pub fn on_eject(s: &mut Session, deck: usize) {
+    s.stems.cancel(deck);
+}
+
+/// Separate the deck's track now, unless that is done or under way.
+pub fn separate(s: &mut Session, deck: usize) -> Result<(), String> {
+    if !s.config.stems.enabled {
+        return Err(en!("stem separation is switched off in the settings"));
+    }
+    let Some(track) = s.stems.tracks.get(deck).and_then(Weak::upgrade) else {
+        return Err(en!("no track on deck {deck}", deck = crate::deck_letter(deck)));
+    };
+    if track.stems().is_none() && s.stems.jobs[deck].is_none() {
+        start(s, deck, &track);
+    }
+    Ok(())
+}
+
+/// Start separating `track` in the background (an offline session waits for it).
+fn start(s: &mut Session, deck: usize, track: &Arc<Track>) {
     let control = Arc::new(SeparationControl::new());
     s.stems.jobs[deck] = Some(Job { control: control.clone(), track: Arc::downgrade(track) });
     s.stems.status[deck] = DeckStems::Working(0.0);
@@ -474,6 +522,28 @@ mod tests {
             let (name, deck, index, value) = action_fields(a);
             assert_eq!(Action::parse(&name, deck, index, value), Some(a));
         }
+    }
+
+    #[test]
+    fn a_long_track_is_separated_only_on_request() {
+        let opts =
+            crate::SessionOptions::headless(crate::LibraryLocation::Memory, crate::FileAccess::Unconfined);
+        let mut s = Session::open(opts).unwrap();
+        s.config.stems.enabled = true;
+        assert!(separate(&mut s, 0).is_err(), "nothing to separate");
+        // A low rate keeps the long track small.
+        let rate = 8_000;
+        let long = Track::silent((AUTO_MAX_SECS as usize + 1) * rate, rate as u32).shared();
+        on_track_loaded(&mut s, 0, &long);
+        assert_eq!(s.stems.status(0), DeckStems::OnRequest);
+        assert!(long.stems().is_none());
+        separate(&mut s, 0).unwrap();
+        assert_eq!(s.stems.status(0), DeckStems::Ready);
+        assert!(long.stems().is_some());
+
+        let short = Track::silent(10 * rate, rate as u32).shared();
+        on_track_loaded(&mut s, 0, &short);
+        assert_eq!(s.stems.status(0), DeckStems::Ready);
     }
 
     #[test]

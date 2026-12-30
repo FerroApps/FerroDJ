@@ -16,6 +16,8 @@ to drop the vocals out for an instrumental transition.
   *separating NN %* while the stems are computed in the background, then four small faders with **M**
   (mute) and **S** (solo) buttons, and **Acapella** / **Instrumental** toggles. Hover over **≈** for a
   reminder of what the separator is.
+* Tracks longer than 20 minutes are not separated by themselves, because their stems take gigabytes: the
+  strip shows a **Separate stems** button instead.
 * **Acapella** mutes drums, bass and other; **Instrumental** mutes the vocals. Press the same toggle again
   for the full mix, or the other one to switch straight across. Any solo overrides the mutes.
 * Double-click a stem fader to put it back to full level. Mutes and solos reset when a new track is loaded;
@@ -30,7 +32,7 @@ to drop the vocals out for an instrumental transition.
   `stem_fx_<stem>`, `stem_fx_reset` (see [MIDI.md](MIDI.md)).
 * Automation (registered commands, also from `djcraft-cli run` and `djcraft-cli mcp`):
   `deck.stem.gain`, `deck.stem.mute`, `deck.stem.solo`, `deck.stem.acapella`,
-  `deck.stem.instrumental`, `deck.stem.reset`, `deck.stem.state`, `deck.stem.fx.route`,
+  `deck.stem.instrumental`, `deck.stem.reset`, `deck.stem.separate`, `deck.stem.state`, `deck.stem.fx.route`,
   `deck.stem.filter`, `deck.stem.fx.reset` and `stems.enable`
   (see [automation.md](automation.md)); `deck.state` includes a `stems` object. Offline sessions
   separate a track as soon as it loads, so scripted mixes are deterministic; headless sessions do
@@ -180,7 +182,8 @@ was separated before loads its stems from the cache in about a second.
 * **Memory:** three stems in 16-bit block floating point (one scale per 2048 frames), 12 bytes per stereo
   frame, i.e. 1.5× the decoded track: about **33 MB per minute at 44.1 kHz, 35 MB at 48 kHz**, per loaded
   deck (a 6-minute track: ≈ 200 MB on top of its 138 MB). Separation needs a few tens of MB extra while it
-  runs. Switch stems off in Settings if memory is tight.
+  runs. That would be about 2 GB for an hour, so a track longer than 20 minutes is separated only on
+  request. Switch stems off in Settings if memory is tight.
 * **Disk cache:** `<data folder>/stems/`, one file per track and engine sample rate, the same size as in
   memory. Keyed by a 128-bit FNV-1a hash of the file's bytes, the separator id and version, and the sample
   rate, so a file is separated once even if it moves, and is separated again when the separator changes.
