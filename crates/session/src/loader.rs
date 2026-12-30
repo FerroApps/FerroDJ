@@ -1,7 +1,8 @@
 //! Background track loading: decode → (analyse if needed) → resample → `Arc<Track>`.
 
 use crossbeam_channel::{Receiver, Sender};
-use djcraft_analysis::{decode, TrackAnalysis, WaveformSummary};
+use djcraft_analysis::load::load_file;
+use djcraft_analysis::{AnalysisError, TrackAnalysis, WaveformSummary};
 use djcraft_engine::track::Track;
 use djcraft_library::TrackRow;
 use std::path::PathBuf;
@@ -89,68 +90,74 @@ pub fn load(req: LoadRequest) -> LoadResult {
 
 fn load_inner(req: LoadRequest) -> LoadResult {
     let library_id = req.row.as_ref().map(|r| r.id);
-    let audio = match decode::decode_file(&req.path) {
-        Ok(a) => a,
+    // Reuse stored analysis when available; otherwise analyse now. Library folders: a file whose
+    // size or modification time differs from the library's was changed since it was analysed.
+    let stored = match (&req.row, &req.waveform) {
+        (Some(row), Some(wave))
+            if row.analyzed
+                && djcraft_library::scanner::file_stamp(&req.path) == Some((row.file_size, row.mtime)) =>
+        {
+            Some((row, wave))
+        }
+        _ => None,
+    };
+    let loaded = match load_file(&req.path, req.engine_rate, stored.is_none()) {
+        Ok(l) => l,
         Err(e) => {
+            let error = match e {
+                AnalysisError::Decode(e) => format!("{}: {e}", req.path.display()),
+                e => e.to_string(),
+            };
             return LoadResult {
                 target: req.target,
                 track: None,
                 analysis: None,
-                error: Some(format!("{}: {e}", req.path.display())),
+                error: Some(error),
+                mix_points: None,
+            };
+        }
+    };
+    let fresh = stored.is_none();
+    let analysis = match (stored, loaded.analysis) {
+        (Some((row, wave)), _) => TrackAnalysis {
+            duration_secs: loaded.duration_secs,
+            sample_rate: loaded.source_rate,
+            bpm: row.bpm,
+            bpm_confidence: 1.0,
+            first_beat_secs: row.first_beat_secs,
+            key: row.key,
+            gain_db: row.gain_db,
+            loudness_lufs: None,
+            loudness_range_lu: None,
+            true_peak_dbtp: None,
+            waveform: wave.clone(),
+            // A stored variable grid is applied by the session after the load.
+            tempo_map: None,
+            bars: None,
+            // Automix: measured from the decoded audio when the library has none.
+            mix_points: None,
+        },
+        (None, Some(mut a)) => {
+            // Prefer tagged BPM/key when the detector was unsure.
+            if let Some(row) = &req.row {
+                if a.bpm.is_none() {
+                    a.bpm = row.bpm;
+                }
+                if a.key.is_none() {
+                    a.key = row.key;
+                }
+            }
+            a
+        }
+        (None, None) => {
+            return LoadResult {
+                target: req.target,
+                track: None,
+                analysis: None,
+                error: Some(AnalysisError::Empty.to_string()),
                 mix_points: None,
             }
         }
-    };
-
-    // Reuse stored analysis when available; otherwise analyse now. Library folders: a file whose
-    // size or modification time differs from the library's was changed since it was analysed.
-    let unchanged =
-        |row: &TrackRow| djcraft_library::scanner::file_stamp(&req.path) == Some((row.file_size, row.mtime));
-    let (analysis, fresh) = match (&req.row, &req.waveform) {
-        (Some(row), Some(wave)) if row.analyzed && unchanged(row) => (
-            TrackAnalysis {
-                duration_secs: audio.duration_secs(),
-                sample_rate: audio.sample_rate,
-                bpm: row.bpm,
-                bpm_confidence: 1.0,
-                first_beat_secs: row.first_beat_secs,
-                key: row.key,
-                gain_db: row.gain_db,
-                loudness_lufs: None,
-                loudness_range_lu: None,
-                true_peak_dbtp: None,
-                waveform: wave.clone(),
-                // A stored variable grid is applied by the session after the load.
-                tempo_map: None,
-                bars: None,
-                // Automix: measured below from the decoded audio when the library has none.
-                mix_points: None,
-            },
-            false,
-        ),
-        _ => match djcraft_analysis::analyze_audio(&audio) {
-            Ok(mut a) => {
-                // Prefer tagged BPM/key when the detector was unsure.
-                if let Some(row) = &req.row {
-                    if a.bpm.is_none() {
-                        a.bpm = row.bpm;
-                    }
-                    if a.key.is_none() {
-                        a.key = row.key;
-                    }
-                }
-                (a, true)
-            }
-            Err(e) => {
-                return LoadResult {
-                    target: req.target,
-                    track: None,
-                    analysis: None,
-                    error: Some(e.to_string()),
-                    mix_points: None,
-                }
-            }
-        },
     };
 
     let (title, artist) = match &req.row {
@@ -161,7 +168,7 @@ fn load_inner(req: LoadRequest) -> LoadResult {
         }
     };
     let mut track = Track::from_analysis(
-        &audio,
+        loaded.samples,
         &analysis,
         req.engine_rate,
         title,
@@ -173,13 +180,11 @@ fn load_inner(req: LoadRequest) -> LoadResult {
         track.gain_db = 0.0;
     }
     // Automix: a fresh analysis measured the mix points; a stored one may be from before they
-    // existed, so measure them from the decoded audio (one pass over the samples, no copy). The
-    // session aligns them to the deck's grid and stores them.
+    // existed, so they are measured while decoding. The session aligns them to the deck's grid
+    // and stores them.
     let mix_points = match (req.target, fresh) {
         (LoadTarget::Deck(_), true) => analysis.mix_points,
-        (LoadTarget::Deck(_), false) => {
-            djcraft_analysis::mix_points::detect_interleaved(&audio.samples, 2, audio.sample_rate, None)
-        }
+        (LoadTarget::Deck(_), false) => loaded.mix_points,
         (LoadTarget::SamplerPad(_), _) => None,
     };
     LoadResult {

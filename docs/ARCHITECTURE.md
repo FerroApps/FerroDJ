@@ -132,8 +132,9 @@ A feed-forward limiter (instant attack, 80 ms release, −0.3 dBFS ceiling) prot
 ## Decoding
 
 `djcraft_analysis::decode::decode_file` turns a file into interleaved stereo `f32` at the file's own
-rate (mono doubled, surround folded down); the loader then resamples it to the engine rate
-(`djcraft_dsp::resample`, a windowed-sinc resampler). Two decoders are tried in order:
+rate (mono doubled, surround folded down). The loader uses `djcraft_analysis::load::load_file`, which
+resamples to the engine rate (`djcraft_dsp::resample`, a windowed-sinc resampler) and analyses while the
+file decodes, so only the playable audio is ever whole in memory. Two decoders are tried in order:
 
 1. **Symphonia** for what it reads: WAV, AIFF, CAF, FLAC, MP3, MP1/MP2, AAC-LC and ALAC (MP4,
    Matroska), Vorbis (Ogg, Matroska). It streams from the file and is the faster decoder for every
@@ -168,6 +169,10 @@ format goes to the faster decoder that reads it. When craft-audio's decoders cat
 be reversed and the direct Symphonia dependency dropped.
 
 ## Analysis
+
+`analyze_file` pushes decoded audio through every analysis below in blocks of about six seconds, so a long
+mix is never whole in memory: each one keeps its own state between blocks (`Analyzer`), and the result does
+not depend on how the audio is cut.
 
 * **Onset envelope** – log-compressed spectral flux, STFT 1024 / hop 512, local-mean subtraction.
 * **Tempo** – autocorrelation over 60–200 BPM with 2× harmonic support and a log-normal prior centred on

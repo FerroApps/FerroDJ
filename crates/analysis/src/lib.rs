@@ -30,6 +30,7 @@ pub mod bpm;
 pub mod decode;
 pub mod downbeat;
 pub mod key;
+pub mod load;
 pub mod loudness;
 pub mod mix_points;
 pub mod stems;
@@ -117,70 +118,130 @@ pub enum AnalysisError {
     Empty,
 }
 
+/// Stereo samples analysed at a time (about 6 s): enough work to share between threads.
+const BLOCK_SAMPLES: usize = 1 << 19;
+
 /// Analyse the decoded audio (does not touch the filesystem).
 pub fn analyze_audio(audio: &DecodedAudio) -> Result<TrackAnalysis, AnalysisError> {
-    if audio.frames() == 0 {
-        return Err(AnalysisError::Empty);
+    let mut a = Analyzer::new(audio.sample_rate);
+    for block in audio.samples.chunks(BLOCK_SAMPLES) {
+        a.block(block);
     }
-    let mono = audio.to_mono();
-    let sr = audio.sample_rate;
+    a.finish()
+}
 
-    // Run the independent analyses in parallel.
-    let (((bpm_res, map), key_res), (wave, loud)) = rayon::join(
-        || rayon::join(|| tempo(&mono, sr), || key::detect(&mono, sr)),
-        || {
-            rayon::join(
-                || waveform::summarize(&audio.samples, sr, waveform::DEFAULT_BINS_PER_SECOND),
-                || loudness::analyze(&audio.samples, sr),
-            )
-        },
-    );
+/// The analysis of audio that arrives block by block, so that a long file is never whole in
+/// memory: what stays is a signal at about 11 kHz for the bars and a few numbers per second.
+pub(crate) struct Analyzer {
+    sample_rate: u32,
+    frames: usize,
+    mono: Vec<f32>,
+    onsets: bpm::OnsetEnvelope,
+    chroma: key::Chroma,
+    wave: waveform::Summarizer,
+    loudness: loudness::LoudnessMeter,
+    decimated: downbeat::Decimated,
+    levels: mix_points::Levels,
+}
 
-    let confident = bpm_res.confidence >= bpm::MIN_CONFIDENCE;
-    // A variable grid replaces the single number by its dominant tempo and first beat.
-    let variable = map.filter(|m| confident && m.is_variable());
-    let (bpm, first_beat_secs) = match &variable {
-        Some(m) => (Some(m.dominant_bpm(audio.duration_secs()) as f32), m.first_beat_secs()),
-        None => (confident.then_some(bpm_res.bpm), bpm_res.first_beat_secs),
-    };
-    // Which beat starts a bar: only with a tempo, and only reported as detected when sure.
-    let grid = match &variable {
-        Some(m) => Some(m.clone()),
-        None => bpm.and_then(|b| TempoMap::constant(f64::from(b), first_beat_secs)),
-    };
-    let bars = grid.as_ref().map(|g| downbeat::estimate(&mono, sr, g));
-    let variable = match (variable, &bars) {
-        (Some(m), Some(b)) => Some(m.with_bars(*b)),
-        (m, _) => m,
-    };
-    // Automix: where the track starts and ends, aligned to the grid with its bars.
-    let mix_grid = match (&variable, grid, &bars) {
-        (Some(m), _, _) => Some(m.clone()),
-        (None, Some(g), Some(b)) => Some(g.with_bars(*b)),
-        (None, g, _) => g,
-    };
-    let mix_points = mix_points::detect(&mono, sr, mix_grid.as_ref());
-    Ok(TrackAnalysis {
-        duration_secs: audio.duration_secs(),
-        sample_rate: sr,
-        bpm,
-        bpm_confidence: bpm_res.confidence,
-        first_beat_secs,
-        key: key_res,
-        gain_db: loudness::auto_gain_from_report(&loud).unwrap_or(0.0),
-        loudness_lufs: loud.integrated_lufs,
-        loudness_range_lu: loud.range_lu,
-        true_peak_dbtp: loud.true_peak_dbtp,
-        waveform: wave,
-        tempo_map: variable,
-        bars,
-        mix_points,
-    })
+impl Analyzer {
+    fn new(sample_rate: u32) -> Self {
+        Self {
+            sample_rate,
+            frames: 0,
+            mono: Vec::new(),
+            onsets: bpm::OnsetEnvelope::new(sample_rate),
+            chroma: key::Chroma::new(sample_rate),
+            wave: waveform::Summarizer::new(sample_rate, waveform::DEFAULT_BINS_PER_SECOND),
+            loudness: loudness::LoudnessMeter::new(sample_rate),
+            decimated: downbeat::Decimated::new(sample_rate),
+            levels: mix_points::Levels::new(1, sample_rate),
+        }
+    }
+
+    /// Analyse the next interleaved stereo samples (whole frames).
+    fn block(&mut self, stereo: &[f32]) {
+        let Self { frames, mono, onsets, chroma, wave, loudness, decimated, levels, .. } = self;
+        *frames += stereo.len() / 2;
+        mono.clear();
+        mono.extend(stereo.as_chunks::<2>().0.iter().map(|f| 0.5 * (f[0] + f[1])));
+        let mono = mono.as_slice();
+        // Run the independent analyses in parallel.
+        rayon::join(
+            || rayon::join(|| onsets.push(mono), || chroma.push(mono)),
+            || {
+                rayon::join(
+                    || wave.push(stereo),
+                    || {
+                        rayon::join(
+                            || loudness.push(stereo),
+                            || {
+                                decimated.push(mono);
+                                levels.push(mono);
+                            },
+                        )
+                    },
+                )
+            },
+        );
+    }
+
+    fn finish(self) -> Result<TrackAnalysis, AnalysisError> {
+        if self.frames == 0 {
+            return Err(AnalysisError::Empty);
+        }
+        let sr = self.sample_rate;
+        let duration_secs = self.frames as f64 / f64::from(sr);
+        let (bpm_res, map) = tempo(self.onsets, sr);
+        let key_res = key::key_from_chroma(&self.chroma.finish());
+        let (wave, loud) = (self.wave.finish(), self.loudness.finish());
+
+        let confident = bpm_res.confidence >= bpm::MIN_CONFIDENCE;
+        // A variable grid replaces the single number by its dominant tempo and first beat.
+        let variable = map.filter(|m| confident && m.is_variable());
+        let (bpm, first_beat_secs) = match &variable {
+            Some(m) => (Some(m.dominant_bpm(duration_secs) as f32), m.first_beat_secs()),
+            None => (confident.then_some(bpm_res.bpm), bpm_res.first_beat_secs),
+        };
+        // Which beat starts a bar: only with a tempo, and only reported as detected when sure.
+        let grid = match &variable {
+            Some(m) => Some(m.clone()),
+            None => bpm.and_then(|b| TempoMap::constant(f64::from(b), first_beat_secs)),
+        };
+        let bars = grid.as_ref().map(|g| downbeat::estimate_decimated(&self.decimated, g).bars);
+        let variable = match (variable, &bars) {
+            (Some(m), Some(b)) => Some(m.with_bars(*b)),
+            (m, _) => m,
+        };
+        // Automix: where the track starts and ends, aligned to the grid with its bars.
+        let mix_grid = match (&variable, grid, &bars) {
+            (Some(m), _, _) => Some(m.clone()),
+            (None, Some(g), Some(b)) => Some(g.with_bars(*b)),
+            (None, g, _) => g,
+        };
+        let mix_points = self.levels.finish(mix_grid.as_ref());
+        Ok(TrackAnalysis {
+            duration_secs,
+            sample_rate: sr,
+            bpm,
+            bpm_confidence: bpm_res.confidence,
+            first_beat_secs,
+            key: key_res,
+            gain_db: loudness::auto_gain_from_report(&loud).unwrap_or(0.0),
+            loudness_lufs: loud.integrated_lufs,
+            loudness_range_lu: loud.range_lu,
+            true_peak_dbtp: loud.true_peak_dbtp,
+            waveform: wave,
+            tempo_map: variable,
+            bars,
+            mix_points,
+        })
+    }
 }
 
 /// Global tempo and, when the tempo moves, the variable grid (one onset envelope for both).
-fn tempo(mono: &[f32], sr: u32) -> (BpmResult, Option<TempoMap>) {
-    let (env, fps) = bpm::onset_envelope(mono, sr);
+fn tempo(onsets: bpm::OnsetEnvelope, sr: u32) -> (BpmResult, Option<TempoMap>) {
+    let (env, fps) = onsets.finish();
     let global = bpm::detect_from_envelope(&env, fps, sr);
     let map = if global.confidence >= bpm::MIN_CONFIDENCE {
         tempo_track::grid(&env, fps, sr, &global, tempo_track::GridMode::Auto)
@@ -190,10 +251,41 @@ fn tempo(mono: &[f32], sr: u32) -> (BpmResult, Option<TempoMap>) {
     (global, map)
 }
 
-/// Decode and analyse a file.
+/// Collects decoded audio into blocks and analyses them.
+#[derive(Default)]
+struct FileAnalysis {
+    pending: Vec<f32>,
+    analyzer: Option<Analyzer>,
+    /// The file changed its sample rate on the way.
+    rate_changed: bool,
+}
+
+impl decode::Sink for FileAnalysis {
+    fn push(&mut self, stereo: &[f32], sample_rate: u32) -> bool {
+        let analyzer = self.analyzer.get_or_insert_with(|| Analyzer::new(sample_rate));
+        if analyzer.sample_rate != sample_rate {
+            self.rate_changed = true;
+            return false;
+        }
+        self.pending.extend_from_slice(stereo);
+        if self.pending.len() >= BLOCK_SAMPLES {
+            analyzer.block(&self.pending);
+            self.pending.clear();
+        }
+        true
+    }
+}
+
+/// Decode and analyse a file, without holding all its audio in memory.
 pub fn analyze_file(path: &Path) -> Result<TrackAnalysis, AnalysisError> {
-    let audio = decode::decode_file(path)?;
-    analyze_audio(&audio)
+    let file = decode::decode_into(path, FileAnalysis::default)?;
+    if file.rate_changed {
+        // Rare and odd: analyse it as a deck plays it.
+        return analyze_audio(&decode::decode_file(path)?);
+    }
+    let mut analyzer = file.analyzer.ok_or(AnalysisError::Empty)?;
+    analyzer.block(&file.pending);
+    analyzer.finish()
 }
 
 #[cfg(test)]
@@ -233,5 +325,40 @@ mod tests {
         assert_eq!(a.key, Some(Key::new(0, false)), "key {:?}", a.key);
         assert!(a.first_beat_secs >= 0.0 && a.first_beat_secs < 0.5, "first beat {}", a.first_beat_secs);
         assert!(!a.waveform.low.is_empty());
+    }
+
+    /// How the audio is cut into blocks must not change any result.
+    #[test]
+    fn block_sizes_do_not_change_the_analysis() {
+        let sr = 22_050u32;
+        let mut seed = 1u32;
+        let samples: Vec<f32> = (0..sr as usize * 16)
+            .flat_map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let t = i as f32 / sr as f32;
+                let level = if t < 2.0 { t / 2.0 } else { 1.0 };
+                let since_beat = i % (sr as usize / 2);
+                let noise = (seed >> 16) as f32 / 65_536.0 - 0.5;
+                let hit = if since_beat < 900 { noise * (1.0 - since_beat as f32 / 900.0) } else { 0.0 };
+                let tone = 0.2 * (2.0 * std::f32::consts::PI * 220.0 * t).sin();
+                [level * (hit + tone), level * (hit - 0.5 * tone)]
+            })
+            .collect();
+        let analyse = |sizes: &[usize]| {
+            let mut a = Analyzer::new(sr);
+            let mut rest = samples.as_slice();
+            for frames in sizes.iter().cycle() {
+                let (block, tail) = rest.split_at((frames * 2).min(rest.len()));
+                a.block(block);
+                rest = tail;
+                if rest.is_empty() {
+                    break;
+                }
+            }
+            a.finish().unwrap()
+        };
+        let whole = analyse(&[samples.len()]);
+        assert!(whole.bpm.is_some() && whole.loudness_lufs.is_some() && whole.mix_points.is_some());
+        assert_eq!(analyse(&[1, 0, 777, 4_096, 30_011]), whole);
     }
 }

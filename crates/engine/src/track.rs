@@ -50,9 +50,9 @@ pub struct Track {
 }
 
 impl Track {
-    /// Build a track from decoded samples and analysis, resampling to `engine_rate`.
+    /// Build a track from interleaved stereo `samples` at `engine_rate` and their analysis.
     pub fn from_analysis(
-        audio: &djcraft_analysis::DecodedAudio,
+        samples: Vec<f32>,
         analysis: &TrackAnalysis,
         engine_rate: u32,
         title: String,
@@ -60,10 +60,9 @@ impl Track {
         path: String,
         library_id: Option<i64>,
     ) -> Track {
-        let resampled = audio.resampled(engine_rate);
         let beatgrid = analysis.grid().map(Arc::new);
         Track {
-            samples: resampled.samples,
+            samples,
             sample_rate: engine_rate,
             beatgrid,
             key: analysis.key,

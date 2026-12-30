@@ -87,21 +87,46 @@ fn lufs(energy: f64) -> f64 {
 }
 
 /// Mean K-weighted energy (summed over channels) of every 100 ms sub-block.
-fn sub_block_energies(stereo: &[f32], sample_rate: u32) -> Vec<f64> {
-    let step = ((sample_rate as f64 * 0.1).round() as usize).max(1);
-    let mut fl = k_weighting(sample_rate as f64);
-    let mut fr = fl;
-    let mut out = Vec::with_capacity(stereo.len() / 2 / step + 1);
-    for chunk in stereo.chunks_exact(2 * step) {
-        let mut acc = 0.0f64;
-        for f in chunk.as_chunks::<2>().0.iter() {
-            let l = fr_l(&mut fl, f[0]);
-            let r = fr_l(&mut fr, f[1]);
-            acc += l * l + r * r;
+struct SubBlocks {
+    step: usize,
+    left: [Biquad; 2],
+    right: [Biquad; 2],
+    acc: f64,
+    n: usize,
+    out: Vec<f64>,
+}
+
+impl SubBlocks {
+    fn new(sample_rate: u32) -> Self {
+        let filter = k_weighting(sample_rate as f64);
+        Self {
+            step: ((sample_rate as f64 * 0.1).round() as usize).max(1),
+            left: filter,
+            right: filter,
+            acc: 0.0,
+            n: 0,
+            out: Vec::new(),
         }
-        out.push(acc / step as f64);
     }
-    out
+
+    fn push(&mut self, stereo: &[f32]) {
+        for f in stereo.as_chunks::<2>().0 {
+            let l = fr_l(&mut self.left, f[0]);
+            let r = fr_l(&mut self.right, f[1]);
+            self.acc += l * l + r * r;
+            self.n += 1;
+            if self.n == self.step {
+                self.out.push(self.acc / self.step as f64);
+                (self.acc, self.n) = (0.0, 0);
+            }
+        }
+    }
+}
+
+fn sub_block_energies(stereo: &[f32], sample_rate: u32) -> Vec<f64> {
+    let mut s = SubBlocks::new(sample_rate);
+    s.push(stereo);
+    s.out
 }
 
 fn fr_l(f: &mut [Biquad; 2], x: f32) -> f64 {
@@ -196,51 +221,84 @@ fn tp_kernel() -> ([[f32; TP_TAPS]; TP_PHASES], f32) {
     (h, bound)
 }
 
-/// Linear true peak (4x oversampled) of one interleaved channel.
-fn channel_true_peak(stereo: &[f32], ch: usize, kernel: &[[f32; TP_TAPS]; TP_PHASES], bound: f32) -> f32 {
-    let samples = || stereo.iter().skip(ch).step_by(2).copied();
-    let mut peak = samples().fold(0.0f32, |m, v| m.max(v.abs()));
-    // Block by block, each starting with the end of the one before, so that a long track is not
-    // copied whole.
-    let mut rest = samples();
-    let mut x: Vec<f32> = Vec::with_capacity(TP_BLOCK + TP_TAPS);
-    loop {
-        x.drain(..x.len().saturating_sub(TP_TAPS - 1));
-        let kept = x.len();
-        x.extend(rest.by_ref().take(TP_BLOCK));
-        if x.len() == kept {
-            return peak;
-        }
-        // Output between x[n] and x[n+1] uses x[n-5..=n+6].
-        for w in x.windows(TP_TAPS) {
-            let local = w.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-            if local * bound <= peak {
-                continue;
-            }
-            for taps in kernel {
-                let y: f32 = taps.iter().zip(w).map(|(a, b)| a * b).sum();
-                peak = peak.max(y.abs());
+/// Linear true peak (4x oversampled) of one channel that arrives in pieces.
+struct TruePeak {
+    kernel: [[f32; TP_TAPS]; TP_PHASES],
+    bound: f32,
+    /// The end of what was examined, then the samples being examined.
+    x: Vec<f32>,
+    peak: f32,
+}
+
+impl TruePeak {
+    fn new() -> Self {
+        let (kernel, bound) = tp_kernel();
+        Self { kernel, bound, x: Vec::with_capacity(TP_BLOCK + TP_TAPS), peak: 0.0 }
+    }
+
+    fn push(&mut self, stereo: &[f32], ch: usize) {
+        for block in stereo.chunks(2 * TP_BLOCK) {
+            self.x.drain(..self.x.len().saturating_sub(TP_TAPS - 1));
+            let samples = block.iter().skip(ch).step_by(2);
+            self.peak = samples.clone().fold(self.peak, |m, v| m.max(v.abs()));
+            self.x.extend(samples);
+            // Output between x[n] and x[n+1] uses x[n-5..=n+6].
+            for w in self.x.windows(TP_TAPS) {
+                let local = w.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                if local * self.bound <= self.peak {
+                    continue;
+                }
+                for taps in &self.kernel {
+                    let y: f32 = taps.iter().zip(w).map(|(a, b)| a * b).sum();
+                    self.peak = self.peak.max(y.abs());
+                }
             }
         }
     }
 }
 
+fn peak_dbtp(l: &TruePeak, r: &TruePeak) -> Option<f32> {
+    let p = l.peak.max(r.peak);
+    (p > 1e-9).then(|| 20.0 * p.log10())
+}
+
 /// True peak in dBTP of interleaved stereo audio (`None` for digital silence).
 pub fn true_peak_dbtp(stereo: &[f32]) -> Option<f32> {
-    let (k, bound) = tp_kernel();
-    let (l, r) =
-        rayon::join(|| channel_true_peak(stereo, 0, &k, bound), || channel_true_peak(stereo, 1, &k, bound));
-    let p = l.max(r);
-    (p > 1e-9).then(|| 20.0 * p.log10())
+    let (mut l, mut r) = (TruePeak::new(), TruePeak::new());
+    rayon::join(|| l.push(stereo, 0), || r.push(stereo, 1));
+    peak_dbtp(&l, &r)
 }
 
 /// Measure integrated loudness, loudness range and true peak of interleaved stereo audio.
 pub fn analyze(stereo: &[f32], sample_rate: u32) -> LoudnessReport {
-    let (sub, tp) = rayon::join(|| sub_block_energies(stereo, sample_rate), || true_peak_dbtp(stereo));
-    LoudnessReport {
-        integrated_lufs: integrated_from_sub(&sub),
-        range_lu: range_from_sub(&sub),
-        true_peak_dbtp: tp,
+    let mut m = LoudnessMeter::new(sample_rate);
+    m.push(stereo);
+    m.finish()
+}
+
+/// [`analyze`] for audio that arrives in pieces of whole frames.
+pub(crate) struct LoudnessMeter {
+    sub: SubBlocks,
+    left: TruePeak,
+    right: TruePeak,
+}
+
+impl LoudnessMeter {
+    pub(crate) fn new(sample_rate: u32) -> Self {
+        Self { sub: SubBlocks::new(sample_rate), left: TruePeak::new(), right: TruePeak::new() }
+    }
+
+    pub(crate) fn push(&mut self, stereo: &[f32]) {
+        let Self { sub, left, right } = self;
+        rayon::join(|| sub.push(stereo), || rayon::join(|| left.push(stereo, 0), || right.push(stereo, 1)));
+    }
+
+    pub(crate) fn finish(self) -> LoudnessReport {
+        LoudnessReport {
+            integrated_lufs: integrated_from_sub(&self.sub.out),
+            range_lu: range_from_sub(&self.sub.out),
+            true_peak_dbtp: peak_dbtp(&self.left, &self.right),
+        }
     }
 }
 

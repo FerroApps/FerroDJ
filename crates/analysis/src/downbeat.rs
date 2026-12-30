@@ -79,8 +79,15 @@ pub fn estimate(mono: &[f32], sample_rate: u32, grid: &TempoMap) -> BarInfo {
 
 /// [`estimate`] with the evidence numbers.
 pub fn estimate_detailed(mono: &[f32], sample_rate: u32, grid: &TempoMap) -> Estimate {
+    let mut signal = Decimated::new(sample_rate);
+    signal.push(mono);
+    estimate_decimated(&signal, grid)
+}
+
+/// [`estimate_detailed`] on a signal that was reduced while it was decoded.
+pub(crate) fn estimate_decimated(signal: &Decimated, grid: &TempoMap) -> Estimate {
     let none = Estimate { bars: BarInfo::default(), margin: 0.0, consistency: 0.0, best_offset: 0 };
-    let Some(f) = Features::new(mono, sample_rate, grid) else {
+    let Some(f) = Features::new(signal, grid) else {
         return none;
     };
     let all = |k: usize| k < f.n;
@@ -157,11 +164,36 @@ struct Features {
     bins: usize,
 }
 
-fn decimate(mono: &[f32], factor: usize) -> Vec<f32> {
-    if factor <= 1 {
-        return mono.to_vec();
+/// The mono signal at the reduced rate the bar analysis works at, from audio in pieces.
+pub(crate) struct Decimated {
+    factor: usize,
+    /// Sum and number of the samples of the next output sample.
+    acc: f32,
+    n: usize,
+    samples: Vec<f32>,
+    sample_rate: u32,
+}
+
+impl Decimated {
+    pub(crate) fn new(sample_rate: u32) -> Self {
+        let factor = (sample_rate / 10_000).max(1) as usize;
+        Self { factor, acc: 0.0, n: 0, samples: Vec::new(), sample_rate }
     }
-    mono.chunks_exact(factor).map(|c| c.iter().sum::<f32>() / factor as f32).collect()
+
+    pub(crate) fn push(&mut self, mono: &[f32]) {
+        if self.factor == 1 {
+            self.samples.extend_from_slice(mono);
+            return;
+        }
+        for x in mono {
+            self.acc += x;
+            self.n += 1;
+            if self.n == self.factor {
+                self.samples.push(self.acc / self.factor as f32);
+                (self.acc, self.n) = (0.0, 0);
+            }
+        }
+    }
 }
 
 fn accent(v: &[f32]) -> Vec<f32> {
@@ -186,10 +218,9 @@ fn cosine_distance(a: &[f32], b: &[f32]) -> f32 {
 }
 
 impl Features {
-    fn new(mono: &[f32], sample_rate: u32, grid: &TempoMap) -> Option<Features> {
-        let factor = (sample_rate / 10_000).max(1) as usize;
-        let sr = sample_rate as f32 / factor as f32;
-        let x = decimate(mono, factor);
+    fn new(signal: &Decimated, grid: &TempoMap) -> Option<Features> {
+        let sr = signal.sample_rate as f32 / signal.factor as f32;
+        let x = &signal.samples;
         if x.len() < SPEC_FFT * 2 || sr < 4000.0 {
             return None;
         }

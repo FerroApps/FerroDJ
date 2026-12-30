@@ -60,6 +60,32 @@ impl Stft {
     }
 }
 
+/// Cuts a signal that arrives in pieces into overlapping frames.
+pub(crate) struct Frames {
+    size: usize,
+    hop: usize,
+    /// Samples from the start of the next frame on.
+    pending: Vec<f32>,
+}
+
+impl Frames {
+    /// Frames of `size` samples, one every `hop` samples (`hop` is at most `size`).
+    pub(crate) fn new(size: usize, hop: usize) -> Self {
+        Self { size, hop, pending: Vec::new() }
+    }
+
+    /// Append `samples` and call `each` on every frame that is now complete.
+    pub(crate) fn push(&mut self, samples: &[f32], mut each: impl FnMut(&[f32])) {
+        self.pending.extend_from_slice(samples);
+        let mut start = 0;
+        while let Some(frame) = self.pending.get(start..start + self.size) {
+            each(frame);
+            start += self.hop;
+        }
+        self.pending.drain(..start);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

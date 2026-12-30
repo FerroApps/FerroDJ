@@ -3,6 +3,7 @@
 use crate::files::{encoded, mp4_opus, ogg_opus, opus, signal, webm_opus};
 use craft_audio::EncodeFormat;
 use djcraft_analysis::decode::{decode_file, DecodeError};
+use djcraft_analysis::load::load_file;
 use djcraft_analysis::DecodedAudio;
 use std::path::{Path, PathBuf};
 
@@ -123,4 +124,33 @@ fn hostile_files_give_errors_not_panics() {
         }
     }
     assert!(matches!(decode_file(&dir.path().join("missing.opus")), Err(DecodeError::Io(_))));
+}
+
+/// Analysing a file while it is decoded gives what analysing the whole decoded audio gives.
+#[test]
+fn a_file_is_analysed_like_its_decoded_audio() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("track.wav");
+    std::fs::write(&path, encoded(&signal(44_100, 15.0, 124.0), EncodeFormat::Wav)).unwrap();
+    let whole = djcraft_analysis::analyze_audio(&decode_file(&path).unwrap()).unwrap();
+    assert!(whole.bpm.is_some());
+    assert_eq!(djcraft_analysis::analyze_file(&path).unwrap(), whole);
+}
+
+/// Loading for a deck resamples and analyses while it decodes: the result is the same as doing one
+/// after the other.
+#[test]
+fn a_loaded_file_is_its_decoded_audio_resampled() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = encoded(&signal(44_100, 15.0, 124.0), EncodeFormat::Wav);
+    let path = write(dir.path(), "track.wav", &wav);
+    let audio = decode_file(&path).unwrap();
+    let expected = djcraft_dsp::resample::resample_stereo(&audio.samples, 44_100, 48_000);
+    let analysed = load_file(&path, 48_000, true).unwrap();
+    assert!(analysed.samples == expected);
+    assert_eq!(analysed.analysis, djcraft_analysis::analyze_file(&path).ok());
+    let plain = load_file(&path, 48_000, false).unwrap();
+    assert!(plain.samples == expected && plain.analysis.is_none());
+    assert_eq!(plain.duration_secs, audio.duration_secs());
+    assert!(plain.mix_points.is_some());
 }
